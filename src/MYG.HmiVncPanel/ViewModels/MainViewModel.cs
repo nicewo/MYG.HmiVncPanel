@@ -1,0 +1,372 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Windows;
+using System.Windows.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MYG.HmiVncPanel.Services;
+
+namespace MYG.HmiVncPanel.ViewModels;
+
+public enum PanelState { Off, Forwarding, Sharing }
+
+public sealed partial class MainViewModel : ObservableObject
+{
+    private const int MaxLogLines = 500;
+
+    private readonly Dispatcher _ui = Application.Current.Dispatcher;
+    private readonly AppLog _log;
+    private readonly SettingsService _settings;
+    private readonly PortForwardService _forward;
+    private readonly VncShareService _vnc;
+    private readonly UpdateService _updates;
+
+    /// <summary>Görünümün verdiği Evet/Hayır sorusu (ViewModel MessageBox'a doğrudan bağlı olmasın).</summary>
+    public Func<string, bool> Confirm { get; set; } = _ => true;
+
+    public MainViewModel(AppLog log, SettingsService settings, PortForwardService forward, VncShareService vnc, UpdateService updates)
+    {
+        _log = log;
+        _settings = settings;
+        _forward = forward;
+        _vnc = vnc;
+        _updates = updates;
+        _log.Written += e => _ui.BeginInvoke(() =>
+        {
+            Logs.Add(e);
+            while (Logs.Count > MaxLogLines) Logs.RemoveAt(0);
+        });
+
+        foreach (var ip in _settings.Settings.RecentIps) RecentIps.Add(ip);
+        RecentIps.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasRecentIps));
+        HmiIp = RecentIps.FirstOrDefault() ?? "";
+        Port = _settings.Settings.Port;
+        VersionText = $"v{_updates.CurrentVersion}";
+        IsVncInstalled = _vnc.IsInstalled;
+
+        NetworkChange.NetworkAddressChanged += (_, _) => _ui.BeginInvoke(() => _ = RefreshAddressesAsync());
+    }
+
+    // ---------------- Durum ----------------
+
+    public ObservableCollection<LogEntry> Logs { get; } = [];
+    public ObservableCollection<string> RecentIps { get; } = [];
+    public ObservableCollection<OpenWindow> Windows { get; } = [];
+    public ObservableCollection<LocalAddress> Addresses { get; } = [];
+
+    public int Port { get; }
+
+    [ObservableProperty] public partial string VersionText { get; set; } = "";
+    [ObservableProperty] public partial PanelState State { get; set; }
+    [ObservableProperty] public partial string StateText { get; set; } = "Kapalı";
+    [ObservableProperty] public partial string StateDetail { get; set; } = "Paylaşım ve yönlendirme yok";
+    [ObservableProperty] public partial bool IsBusy { get; set; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsVncMissing))]
+    public partial bool IsVncInstalled { get; set; }
+
+    public bool IsVncMissing => !IsVncInstalled;
+
+    public bool HasRecentIps => RecentIps.Count > 0;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(StartForwardCommand), nameof(TestHmiCommand))]
+    public partial string HmiIp { get; set; } = "";
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ShareWindowCommand))]
+    public partial OpenWindow? SelectedWindow { get; set; }
+
+    [ObservableProperty] public partial bool IsUpdateReady { get; set; }
+    [ObservableProperty] public partial string UpdateText { get; set; } = "";
+
+    public bool CanEdit => !IsBusy;
+
+    partial void OnIsBusyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanEdit));
+        StartForwardCommand.NotifyCanExecuteChanged();
+        StopAllCommand.NotifyCanExecuteChanged();
+        TestHmiCommand.NotifyCanExecuteChanged();
+        ShareWindowCommand.NotifyCanExecuteChanged();
+    }
+
+    private void RefreshState()
+    {
+        var forwards = _forward.GetForwards(Port);
+        if (forwards.Count > 0)
+        {
+            State = PanelState.Forwarding;
+            StateText = "Yönlendirme açık";
+            StateDetail = string.Join("   ", forwards.Select(f => $"bu PC:{f.ListenPort} → {f.TargetAddress}:{f.TargetPort}"));
+        }
+        else if (VncShareService.IsRunning)
+        {
+            State = PanelState.Sharing;
+            StateText = "Pencere paylaşılıyor";
+            StateDetail = _sharedTitle is null ? "TightVNC çalışıyor" : $"TightVNC → {_sharedTitle}";
+        }
+        else
+        {
+            State = PanelState.Off;
+            StateText = "Kapalı";
+            StateDetail = "Paylaşım ve yönlendirme yok";
+        }
+    }
+
+    private string? _sharedTitle;
+
+    private async Task RunBusyAsync(Func<Task> action)
+    {
+        if (IsBusy) return;
+        IsBusy = true;
+        try
+        {
+            await action();
+        }
+        catch (Exception ex)
+        {
+            _log.Error($"Beklenmeyen hata: {ex.Message}");
+        }
+        finally
+        {
+            RefreshState();
+            IsBusy = false;
+        }
+    }
+
+    // ---------------- Açılış / kapanış ----------------
+
+    /// <summary>Açılış temizliği: eski yönlendirmeler ve kalmış TightVNC kapatılır (eski .cmd ile aynı).</summary>
+    public async Task InitializeAsync()
+    {
+        await RunBusyAsync(async () =>
+        {
+            _log.Info($"HMI VNC Paneli {VersionText} açıldı. Açılış temizliği...");
+            var removed = await _forward.RemoveAsync(Port, quiet: true);
+            if (removed.Count > 0)
+            {
+                _log.Warn($"Önceden kalmış {removed.Count} yönlendirme kapatıldı: {string.Join(", ", removed)}");
+            }
+            await _vnc.StopAsync();
+            CleanupWatchdog.Start(Port, PortForwardService.FirewallRuleName, _vnc.ExePath);
+            if (!_vnc.IsInstalled)
+            {
+                _log.Warn("TightVNC kurulu değil: pencere paylaşımı kapalı (HMI yönlendirmesi çalışır).");
+            }
+        });
+        await RefreshAddressesAsync();
+        RefreshWindows();
+        _ = CheckForUpdatesCoreAsync(manual: false);
+    }
+
+    /// <summary>Kapanışta her şey kapatılır; arkada hiçbir şey çalışır kalmaz.</summary>
+    public async Task ShutdownAsync()
+    {
+        await _vnc.StopAsync();
+        await _forward.RemoveAsync(Port, quiet: true);
+        _updates.ApplyOnExit();
+    }
+
+    // ---------------- HMI'ye yönlendirme ----------------
+
+    private bool TryGetIp(out string ip)
+    {
+        ip = HmiIp.Trim();
+        return IPAddress.TryParse(ip, out var a) && a.AddressFamily == AddressFamily.InterNetwork && ip.Count(c => c == '.') == 3;
+    }
+
+    private bool CanUseIp() => !IsBusy && !string.IsNullOrWhiteSpace(HmiIp);
+
+    [RelayCommand(CanExecute = nameof(CanUseIp))]
+    private Task StartForwardAsync() => RunBusyAsync(async () =>
+    {
+        if (!TryGetIp(out var ip))
+        {
+            _log.Error($"Geçersiz IP adresi: {HmiIp}");
+            return;
+        }
+        if (VncShareService.IsRunning)
+        {
+            _log.Warn("TightVNC açık; yönlendirme için kapatılıyor.");
+            await _vnc.StopAsync();
+            _sharedTitle = null;
+        }
+        await _forward.RemoveAsync(Port, quiet: true);
+        if (await _forward.AddAsync(ip, Port))
+        {
+            _log.Success($"YÖNLENDİRME AÇIK: bu PC:{Port} → {ip}:{Port}. Telefondan aşağıdaki adreslerden birine bağlan.");
+            RememberIp(ip);
+        }
+    });
+
+    [RelayCommand]
+    private void SelectRecentIp(string? ip)
+    {
+        if (!string.IsNullOrEmpty(ip)) HmiIp = ip;
+    }
+
+    private void RememberIp(string ip)
+    {
+        _settings.RememberIp(ip);
+        var i = RecentIps.IndexOf(ip);
+        if (i != 0)
+        {
+            if (i > 0) RecentIps.RemoveAt(i);
+            RecentIps.Insert(0, ip);
+        }
+        HmiIp = ip;
+    }
+
+    private bool CanStop() => !IsBusy;
+
+    /// <summary>Yönlendirmeyi, firewall kuralını ve varsa paylaşımı kapatır.</summary>
+    [RelayCommand(CanExecute = nameof(CanStop))]
+    private Task StopAllAsync() => RunBusyAsync(async () =>
+    {
+        var removed = await _forward.RemoveAsync(Port);
+        var wasSharing = VncShareService.IsRunning;
+        await _vnc.StopAsync();
+        _sharedTitle = null;
+        if (wasSharing) _log.Warn("Pencere paylaşımı kapatıldı.");
+        if (removed.Count == 0 && !wasSharing)
+        {
+            _log.Info("Açık yönlendirme yoktu (firewall kuralı da temizlendi).");
+        }
+    });
+
+    [RelayCommand(CanExecute = nameof(CanUseIp))]
+    private Task TestHmiAsync() => RunBusyAsync(async () =>
+    {
+        if (!TryGetIp(out var ip))
+        {
+            _log.Error($"Geçersiz IP adresi: {HmiIp}");
+            return;
+        }
+        if (await HmiTester.RunAsync(ip, Port, _log))
+        {
+            RememberIp(ip);
+        }
+    });
+
+    [RelayCommand]
+    private async Task ListForwardsAsync()
+    {
+        var text = await _forward.ShowAllAsync();
+        _log.Info("Mevcut yönlendirmeler (netsh):" + Environment.NewLine + text);
+    }
+
+    // ---------------- Pencere paylaşımı (TightVNC) ----------------
+
+    [RelayCommand]
+    private void RefreshWindows()
+    {
+        var keep = SelectedWindow;
+        Windows.Clear();
+        foreach (var w in VncShareService.GetOpenWindows()) Windows.Add(w);
+        SelectedWindow = Windows.FirstOrDefault(w => w.ProcessId == keep?.ProcessId && w.Title == keep?.Title)
+                         ?? Windows.FirstOrDefault(w => w.ProcessId == keep?.ProcessId);
+    }
+
+    private bool CanShare() => !IsBusy && SelectedWindow is not null;
+
+    [RelayCommand(CanExecute = nameof(CanShare))]
+    private Task ShareWindowAsync() => RunBusyAsync(async () =>
+    {
+        if (!_vnc.IsInstalled)
+        {
+            _log.Error(@"TightVNC kurulu değil (Program Files\TightVNC\tvnserver.exe). TightVNC 2.x'i ""system service"" seçeneği KAPALI kur.");
+            return;
+        }
+        if (VncShareService.IsServiceRunning())
+        {
+            if (!Confirm("TightVNC Windows servisi olarak çalışıyor (her açılışta kendiliğinden başlar).\n\nDurdurulup devre dışı bırakılsın mı?"))
+            {
+                return;
+            }
+            if (!await _vnc.StopAndDisableServiceAsync()) return;
+        }
+        if (_forward.GetForwards(Port).Count > 0)
+        {
+            _log.Warn("HMI yönlendirmesi açık; paylaşım için kapatılıyor.");
+            await _forward.RemoveAsync(Port);
+            await Task.Delay(800);
+        }
+        await _vnc.StopAsync();
+
+        if (VncShareService.IsPortListening(Port))
+        {
+            _log.Error($"{Port} portunu başka bir program dinliyor (başka bir VNC sunucusu olabilir). Önce onu kapat.");
+            return;
+        }
+
+        var title = SelectedWindow!.Title;
+        if (await _vnc.ShareWindowAsync(title))
+        {
+            _sharedTitle = title;
+            _log.Success($"PAYLAŞIM AÇIK: {title}");
+            _log.Info("Şifre sorulmuyor ya da bağlanamıyorsan: görev çubuğundaki TightVNC simgesi > ayarlar > Primary password tanımlı olmalı.");
+        }
+    });
+
+    // ---------------- Bu PC'nin adresleri ----------------
+
+    [RelayCommand]
+    private async Task RefreshAddressesAsync()
+    {
+        var list = await NetworkInfoService.GetAsync();
+        Addresses.Clear();
+        foreach (var a in list) Addresses.Add(a);
+    }
+
+    [RelayCommand]
+    private void CopyAddress(LocalAddress? a)
+    {
+        if (a is null) return;
+        try
+        {
+            Clipboard.SetText(a.Ip);
+            _log.Info($"{a.Ip} panoya kopyalandı.");
+        }
+        catch (System.Runtime.InteropServices.COMException) { }
+    }
+
+    // ---------------- Günlük ----------------
+
+    [RelayCommand]
+    private void ClearLog() => Logs.Clear();
+
+    [RelayCommand]
+    private void OpenDataFolder() =>
+        Process.Start(new ProcessStartInfo(AppPaths.DataFolder) { UseShellExecute = true })?.Dispose();
+
+    // ---------------- Güncelleme ----------------
+
+    [RelayCommand]
+    private Task CheckForUpdatesAsync() => CheckForUpdatesCoreAsync(manual: true);
+
+    private async Task CheckForUpdatesCoreAsync(bool manual)
+    {
+        if (IsUpdateReady)
+        {
+            return;
+        }
+        if (await _updates.CheckAndDownloadAsync(manual))
+        {
+            UpdateText = $"Yeni sürüm hazır: v{_updates.PendingVersion}";
+            IsUpdateReady = true;
+        }
+    }
+
+    [RelayCommand]
+    private async Task RestartForUpdateAsync()
+    {
+        IsBusy = true;
+        await _vnc.StopAsync();
+        await _forward.RemoveAsync(Port, quiet: true);
+        _updates.ApplyAndRestart();
+    }
+}

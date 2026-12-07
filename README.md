@@ -1,0 +1,48 @@
+# HMI VNC Paneli
+
+Telefondaki VNC uygulamasıyla sahadaki HMI'ye **bu PC üzerinden** bağlanmak ve gerektiğinde bu PC'deki **tek bir pencereyi** telefona paylaşmak için küçük bir Windows aracı. `legacy/` klasöründeki `.bat` / `.cmd` panellerin WPF sürümü.
+
+```
+telefon (VNC istemcisi) ──► bu PC:5900 ──netsh portproxy──► HMI:5900
+```
+
+## Kurulum
+
+[Releases](https://github.com/nicewo/MYG.HmiVncPanel/releases/latest) sayfasından **`MYG.HmiVncPanel-win-Setup.exe`** indirip çalıştır. Kurulum yönetici izni istemez (kullanıcı klasörüne kurulur); program açılırken UAC ile yönetici iznini ister. Port yönlendirme ve firewall kuralı için bu izin şart.
+
+Açılışta internet varsa GitHub'daki son sürüm denetlenir, arka planda indirilir. Üstte turuncu bant çıkınca **Şimdi yeniden başlat ve kur** → güncellenir. Basmazsan panel kapanınca sessizce kurulur.
+
+## Ne yapar
+
+| Bölüm | İş |
+|---|---|
+| **HMI'ye yönlendir** | `netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport=5900 connectaddress=<HMI> connectport=5900` + `HMI_VNC` adlı gelen bağlantı firewall kuralı. IP Yardımcısı (iphlpsvc) servisi kapalıysa açılır (portproxy onsuz çalışmaz). Son kullanılan IP'ler hatırlanır. |
+| **Ping + port testi** | HMI'ye 4 ping, ardından 5900 portuna 2 sn'lik TCP bağlantı denemesi (HMI'de VNC sunucusu açık mı). |
+| **Pencere paylaş (TightVNC)** | `tvnserver -run` + `tvnserver -controlapp -sharewindow "<başlık>"`. Yalnız seçilen pencere görünür. TightVNC servis olarak çalışıyorsa sorup durdurur ve devre dışı bırakır. |
+| **Telefondan bağlanılacak adres** | Bu PC'nin IPv4 adresleri; kablolu/kablosuz/sanal ve bağlı Wi-Fi ağ adıyla. Tıkla = panoya kopyala. Ağ değişince kendiliğinden yenilenir. |
+| **Hepsini kapat** | Yönlendirme + firewall kuralı + TightVNC. |
+
+Yönlendirme ve paylaşım aynı portu (5900) kullandığından biri açılınca diğeri kapatılır.
+
+### Arkada hiçbir şey açık kalmaz
+- Açılışta 5900'deki eski yönlendirmeler ve kalmış TightVNC kapatılır.
+- Kapatınca (X dahil) her şey kapatılır.
+- Program Görev Yöneticisi'nden sonlandırılır ya da çökerse gizli bir bekçi (PowerShell) temizliği yapar ve kendi de kapanır.
+- Windows ile otomatik başlamaz.
+
+## Gereksinimler
+- Windows 10 / 11 x64 (.NET gömülü, ayrıca kurulum gerekmez)
+- Pencere paylaşımı için **TightVNC 2.x**, kurulumda *"Register TightVNC Server as a system service"* **kapalı**. Bağlanırken şifre sorulmuyorsa: görev çubuğundaki TightVNC simgesi → ayarlar → *Primary password* tanımla.
+
+## Ayarlar ve günlük
+`%AppData%\MYG TECH\HmiVncPanel\`
+- `settings.json` — `Port` (varsayılan 5900) ve son IP'ler
+- `panel.log` — işlem günlüğü
+
+## Geliştirme
+```
+dotnet build MYG.HmiVncPanel.slnx
+```
+.NET 10 SDK, WPF, CommunityToolkit.Mvvm, Velopack. `main`'e her push'ta `src/` değiştiyse GitHub Actions `1.0.<çalıştırma no>` sürümünü derleyip Release olarak yayınlar; kurulu programlar bunu otomatik alır. Elle yayın: *Actions → build → Run workflow*.
+
+Geliştirme derlemesi (kurulum dışı) güncelleme denetlemez.
