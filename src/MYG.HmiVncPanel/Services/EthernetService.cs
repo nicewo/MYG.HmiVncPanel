@@ -44,7 +44,21 @@ public sealed class EthernetService(AppLog log)
 
     private static readonly string[] VirtualHints =
         ["virtual", "hyper-v", "vmware", "virtualbox", "vethernet", "tap-", "tailscale", "wireguard", "zerotier",
-         "loopback", "pseudo", "wintun", "openvpn", "npcap", "docker", "wsl", "bluetooth"];
+         "loopback", "pseudo", "wintun", "openvpn", "npcap", "docker", "wsl", "bluetooth", "wi-fi direct",
+         "wifi direct", "hosted network", "miniport", "kernel debug", "teredo", "isatap", "6to4", "remote ndis"];
+
+    /// <summary>Windows'un "fiziksel" saydığı kartların GUID'leri (Get-NetAdapter -Physical). Yüklenene kadar null.</summary>
+    private static HashSet<string>? _physical;
+
+    /// <summary>Açılışta bir kez: Windows'un fiziksel kart listesi (sanal/Wi-Fi Direct kartlarını kesin eler).</summary>
+    public static async Task LoadPhysicalAdaptersAsync()
+    {
+        var r = await RunPs("Get-NetAdapter -Physical -IncludeHidden -ErrorAction SilentlyContinue | ForEach-Object { $_.InterfaceGuid }",
+            TimeSpan.FromSeconds(30)).ConfigureAwait(false);
+        var set = r.Output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(x => x.StartsWith('{')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (set.Count > 0) _physical = set;
+    }
 
     public static EthernetState? LoadState()
     {
@@ -79,7 +93,9 @@ public sealed class EthernetService(AppLog log)
                 continue;
             }
             var text = (nic.Description + " " + nic.Name).ToLowerInvariant();
-            if (VirtualHints.Any(text.Contains)) continue;
+            // "Yerel Ağ Bağlantısı* 6" / "Local Area Connection* 6": Wi-Fi Direct / mobil etkin nokta sanal kartları
+            if (nic.Name.Contains('*') || VirtualHints.Any(text.Contains)) continue;
+            if (_physical is not null && !_physical.Contains(nic.Id)) continue;
 
             var props = nic.GetIPProperties();
             var addrs = props.UnicastAddresses
@@ -164,7 +180,7 @@ public sealed class EthernetService(AppLog log)
         }
         foreach (var ip in ips)
         {
-            sb.AppendLine($"New-NetIPAddress -InterfaceIndex $i -IPAddress '{ip}' -PrefixLength 24 -ErrorAction Continue | Out-Null");
+            sb.AppendLine($"New-NetIPAddress -InterfaceIndex $i -IPAddress '{ip}' -PrefixLength 24 -ErrorAction Stop | Out-Null");
         }
 
         var r = await RunPs(sb.ToString(), TimeSpan.FromSeconds(60)).ConfigureAwait(false);
@@ -314,9 +330,29 @@ public sealed class EthernetService(AppLog log)
         return sb.ToString();
     }
 
-    private static Task<ProcessResult> RunPs(string script, TimeSpan timeout) =>
-        ProcessRunner.RunAsync(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+    private static async Task<ProcessResult> RunPs(string script, TimeSpan timeout)
+    {
+        var r = await ProcessRunner.RunAsync(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
             ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand",
-             Convert.ToBase64String(Encoding.Unicode.GetBytes("$ErrorActionPreference='Continue'\n" + script))],
-            timeout);
+             Convert.ToBase64String(Encoding.Unicode.GetBytes("$ErrorActionPreference='Continue'\n$ProgressPreference='SilentlyContinue'\n" + script))],
+            timeout).ConfigureAwait(false);
+        return r with { Error = CleanPsError(r.Error) };
+    }
+
+    /// <summary>
+    /// powershell -EncodedCommand hataları "#&lt; CLIXML" biçiminde yazar; günlükte okunur olsun diye yalnız hata
+    /// satırlarını düz metne çevirir (ör. "New-NetIPAddress : Eleman bulunamadı.").
+    /// </summary>
+    internal static string CleanPsError(string err)
+    {
+        if (!err.Contains("CLIXML", StringComparison.Ordinal)) return err.Trim();
+        var lines = System.Text.RegularExpressions.Regex.Matches(err, "<S S=\"Error\">(.*?)</S>")
+            .Select(m => System.Net.WebUtility.HtmlDecode(m.Groups[1].Value)
+                .Replace("_x000D_", "", StringComparison.Ordinal).Replace("_x000A_", "", StringComparison.Ordinal).Trim())
+            .Where(l => l.Length > 0)
+            .ToList();
+        // Asıl mesaj "Komut-Adı : açıklama" satırıdır; konum/kategori satırları atılır
+        var main = lines.Where(l => System.Text.RegularExpressions.Regex.IsMatch(l, @"^[A-Za-z]+-[A-Za-z]+ : ")).Distinct().ToList();
+        return string.Join(" | ", main.Count > 0 ? main : lines);
+    }
 }

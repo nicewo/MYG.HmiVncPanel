@@ -229,6 +229,8 @@ public sealed partial class MainViewModel : ObservableObject
         });
         await RefreshAddressesAsync();
         RefreshEthernet();
+        await EthernetService.LoadPhysicalAdaptersAsync();
+        RefreshEthernet();
         await RefreshWindowsAsync();
         _ = CheckForUpdatesCoreAsync(manual: false);
         // Açılışta ağdaki VNC cihazlarını kendiliğinden bul
@@ -614,6 +616,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var all = EthernetService.GetAdapters();
         _ethernet = all.FirstOrDefault();
+        ApplyHmiNetworksCommand.NotifyCanExecuteChanged();
         var state = EthernetService.LoadState();
         IsEthernetApplied = state is not null;
         HasEthernet = _ethernet is not null;
@@ -661,13 +664,19 @@ public sealed partial class MainViewModel : ObservableObject
 
     private static string FormatSpeed(long mbps) => mbps >= 1000 ? $"{mbps / 1000.0:0.#} Gbps" : $"{mbps} Mbps";
 
-    private bool CanApplyHmiNetworks() => HasEthernet && !IsBusy;
+    /// <summary>Kablo takılı değilken Windows karta IP ekletmiyor; önce HMI'yi bağla.</summary>
+    private bool CanApplyHmiNetworks() => HasEthernet && _ethernet is { LinkUp: true } && !IsBusy;
 
     [RelayCommand(CanExecute = nameof(CanApplyHmiNetworks))]
     private Task ApplyHmiNetworksAsync() => RunBusyAsync(async () =>
     {
         RefreshEthernet();
         if (_ethernet is not { } e) return;
+        if (!e.LinkUp)
+        {
+            _log.Warn($"{e.Name}: kablo takılı değil ya da HMI kapalı. Önce HMI'yi ethernet'e bağla.");
+            return;
+        }
         if (EthernetService.IsApplied) await _eth.RestoreAsync(quiet: true);
         var ips = EthernetService.PlanAddresses(_settings.Settings.HmiSubnets);
         _log.Info($"{e.Name}: HMI ağları ekleniyor ({ips.Count} ağ)...");
