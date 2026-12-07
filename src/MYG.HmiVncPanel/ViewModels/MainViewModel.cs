@@ -173,7 +173,7 @@ public sealed partial class MainViewModel : ObservableObject
             }
         });
         await RefreshAddressesAsync();
-        RefreshWindows();
+        await RefreshWindowsAsync();
         _ = CheckForUpdatesCoreAsync(manual: false);
         // Açılışta ağdaki VNC cihazlarını kendiliğinden bul
         await ScanAsync();
@@ -302,7 +302,7 @@ public sealed partial class MainViewModel : ObservableObject
                 ScanProgress = p.Total == 0 ? 100 : p.Done * 100.0 / p.Total;
                 ScanStatus = $"Taranıyor: {netText}  ({p.Done}/{p.Total})";
             });
-            var found = await VncScanner.ScanAsync(locals, Port, progress, CancellationToken.None);
+            var found = await Task.Run(() => VncScanner.ScanAsync(locals, Port, progress, CancellationToken.None));
             Devices.Clear();
             foreach (var d in found) Devices.Add(d);
             ScanStatus = found.Count == 0
@@ -335,12 +335,25 @@ public sealed partial class MainViewModel : ObservableObject
 
     // ---------------- Pencere paylaşımı (TightVNC) ----------------
 
+    private bool _refreshingWindows;
+
     [RelayCommand]
-    private void RefreshWindows()
+    private async Task RefreshWindowsAsync()
     {
+        if (_refreshingWindows) return;
+        _refreshingWindows = true;
+        IReadOnlyList<OpenWindow> list;
+        try
+        {
+            list = await Task.Run(VncShareService.GetOpenWindows);
+        }
+        finally
+        {
+            _refreshingWindows = false;
+        }
         var keep = SelectedWindow;
         Windows.Clear();
-        foreach (var w in VncShareService.GetOpenWindows()) Windows.Add(w);
+        foreach (var w in list) Windows.Add(w);
         SelectedWindow = Windows.FirstOrDefault(w => w.ProcessId == keep?.ProcessId && w.Title == keep?.Title)
                          ?? Windows.FirstOrDefault(w => w.ProcessId == keep?.ProcessId);
     }
@@ -475,7 +488,8 @@ public sealed partial class MainViewModel : ObservableObject
         {
             return;
         }
-        if (await _updates.CheckAndDownloadAsync(manual))
+        // Velopack'in indirme/yama işlerinin senkron kısımları arayüzü kilitlemesin
+        if (await Task.Run(() => _updates.CheckAndDownloadAsync(manual)))
         {
             UpdateText = $"Yeni sürüm hazır: v{_updates.PendingVersion}";
             IsUpdateReady = true;
