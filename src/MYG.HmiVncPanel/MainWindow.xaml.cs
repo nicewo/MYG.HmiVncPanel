@@ -32,9 +32,10 @@ public partial class MainWindow : Window
         // Günlük hep son satırı göstersin
         ((INotifyCollectionChanged)vm.Logs).CollectionChanged += (_, e) =>
         {
-            if (e.Action == NotifyCollectionChangedAction.Add && vm.Logs.Count > 0)
+            if (e.Action == NotifyCollectionChangedAction.Add)
             {
-                LogList.ScrollIntoView(vm.Logs[^1]);
+                // Yerleşim bittikten sonra kaydır (ScrollIntoView + piksel kaydırma WPF'te kilitlenebiliyor)
+                Dispatcher.BeginInvoke(LogScroll.ScrollToEnd, System.Windows.Threading.DispatcherPriority.Background);
             }
         };
 

@@ -42,6 +42,7 @@ public sealed partial class MainViewModel : ObservableObject
         _updates = updates;
         _log.Written += e => _ui.BeginInvoke(() =>
         {
+            UiHangDetector.Mark("günlük satırı: " + e.Message);
             Logs.Add(e);
             while (Logs.Count > MaxLogLines) Logs.RemoveAt(0);
         });
@@ -307,10 +308,13 @@ public sealed partial class MainViewModel : ObservableObject
             ScanStatus = $"Taranıyor: {netText}";
             var progress = new Progress<(int Done, int Total)>(p =>
             {
+                if (!IsScanning) return; // tarama bittikten sonra gelen geç rapor sonucu ezmesin
                 ScanProgress = p.Total == 0 ? 100 : p.Done * 100.0 / p.Total;
                 ScanStatus = $"Taranıyor: {netText}  ({p.Done}/{p.Total})";
             });
+            UiHangDetector.Mark("tarama");
             var found = await Task.Run(() => VncScanner.ScanAsync(locals, Port, progress, CancellationToken.None));
+            UiHangDetector.Mark("tarama sonucu listeye ekleniyor");
             Devices.Clear();
             foreach (var d in found) Devices.Add(d);
             ScanStatus = found.Count == 0
@@ -353,6 +357,7 @@ public sealed partial class MainViewModel : ObservableObject
         IReadOnlyList<OpenWindow> list;
         try
         {
+            UiHangDetector.Mark("pencere listesi");
             list = await Task.Run(VncShareService.GetOpenWindows);
         }
         finally
@@ -459,6 +464,7 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private async Task RefreshAddressesAsync()
     {
+        UiHangDetector.Mark("adres listesi");
         var list = await NetworkInfoService.GetAsync();
         Addresses.Clear();
         foreach (var a in list) Addresses.Add(a);
@@ -497,6 +503,7 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
         // Velopack'in indirme/yama işlerinin senkron kısımları arayüzü kilitlemesin
+        UiHangDetector.Mark("güncelleme denetimi");
         if (await Task.Run(() => _updates.CheckAndDownloadAsync(manual)))
         {
             UpdateText = $"Yeni sürüm hazır: v{_updates.PendingVersion}";

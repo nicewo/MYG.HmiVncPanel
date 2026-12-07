@@ -14,6 +14,7 @@ public partial class App : Application
         base.OnStartup(e);
         _log = new AppLog();
         DispatcherUnhandledException += OnUnhandled;
+        UiHangDetector.Start(Dispatcher, _log);
 
         var vm = new MainViewModel(_log, new SettingsService(), new PortForwardService(_log), new VncShareService(_log),
             new UpdateService(_log), new VncInstaller(_log));
