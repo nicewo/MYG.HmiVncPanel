@@ -286,8 +286,57 @@ public sealed partial class MainViewModel : ObservableObject
         {
             _log.Success($"YÖNLENDİRME AÇIK: bu PC:{Port} → {ip}:{Port}. Telefondan aşağıdaki adreslerden birine bağlan.");
             RememberIp(ip);
+            await CheckHmiPathAsync(ip);
         }
     });
+
+    /// <summary>
+    /// HMI'nin VNC portuna bu PC'den ulaşılıyor mu. Ulaşılamıyor ve HMI'nin IP'si Wi-Fi'ın ağındaysa
+    /// (fabrika Wi-Fi'ı ile HMI aynı ağda, HMI ise ethernet kablosuyla PC'de) trafiği ethernet'e zorlar.
+    /// </summary>
+    private async Task CheckHmiPathAsync(string ip)
+    {
+        if (await Task.Run(() => CanConnectAsync(ip, Port)))
+        {
+            _log.Success($"HMI'ye ulaşılıyor ({ip}:{Port}).");
+            return;
+        }
+        RefreshEthernet();
+        if (_ethernet is { LinkUp: true } eth && EthernetService.IsOnOtherAdapterNetwork(ip, eth))
+        {
+            _log.Warn($"{ip} Wi-Fi ile aynı ağda ve cevap vermiyor; trafik ethernet'e yönlendiriliyor...");
+            UiHangDetector.Mark("HMI yolu");
+            if (await _eth.AddHmiRouteAsync(eth, ip))
+            {
+                await Task.Delay(1500);
+                RefreshEthernet();
+                _ = RefreshAddressesAsync();
+                if (await Task.Run(() => CanConnectAsync(ip, Port)))
+                {
+                    _log.Success($"HMI'ye ethernet üzerinden ulaşılıyor ({ip}:{Port}).");
+                    return;
+                }
+            }
+            _log.Error($"{ip}:{Port} ethernet üzerinden de cevap vermiyor: kablo, HMI IP'si ya da HMI'de VNC kapalı olabilir.");
+            return;
+        }
+        _log.Error($"{ip}:{Port} cevap vermiyor: HMI'de VNC kapalı, IP yanlış ya da ethernet IP'si HMI ağında değil ('HMI ağlarını ekle').");
+    }
+
+    private static async Task<bool> CanConnectAsync(string ip, int port)
+    {
+        try
+        {
+            using var tcp = new TcpClient();
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            await tcp.ConnectAsync(ip, port, cts.Token);
+            return true;
+        }
+        catch (Exception ex) when (ex is SocketException or OperationCanceledException)
+        {
+            return false;
+        }
+    }
 
     [RelayCommand]
     private void SelectRecentIp(string? ip)
@@ -526,9 +575,16 @@ public sealed partial class MainViewModel : ObservableObject
     {
         UiHangDetector.Mark("adres listesi");
         var list = await NetworkInfoService.GetAsync();
-        var hidden = EthernetService.LoadState()?.AddedIps.ToHashSet() ?? [];
+        var hidden = EthernetService.LoadState()?.AddedIps.Select(EthernetState.IpOf).ToHashSet() ?? [];
+        var shown = list.Where(a => !hidden.Contains(a.Ip)).ToList();
+        // Wi-Fi ile aynı ağdaki ethernet adresine telefon ulaşamaz (paket Wi-Fi'dan gelir, cevap veren kart ethernet)
+        var wifi = shown.Where(a => a.Kind == "Kablosuz").ToList();
         Addresses.Clear();
-        foreach (var a in list.Where(a => !hidden.Contains(a.Ip))) Addresses.Add(a);
+        foreach (var a in shown)
+        {
+            var same = a.Kind == "Kablolu" && wifi.Any(w => EthernetService.InNetwork(a.Ip, w.Ip, w.PrefixLength));
+            Addresses.Add(same ? a with { Note = "Wi-Fi ile aynı ağ: telefon bu IP'yi kullanamaz, Wi-Fi IP'sini kullan" } : a);
+        }
     }
 
     private void OnNetworkChanged()
@@ -571,7 +627,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         EthernetTitle = e.LinkUp ? $"{e.Name}  ·  {FormatSpeed(e.SpeedMbps)}" : e.Name;
-        var added = state?.AddedIps.ToHashSet() ?? [];
+        var added = state?.AddedIps.Select(EthernetState.IpOf).ToHashSet() ?? [];
         var own = e.Addresses.Where(a => !added.Contains(a.Ip)).Select(a => $"{a.Ip}/{a.Prefix}").ToList();
         EthernetDetail = (own.Count == 0 ? "IP yok" : string.Join(", ", own)) + (e.Dhcp ? "  (DHCP)" : "  (sabit)");
 
@@ -583,7 +639,11 @@ public sealed partial class MainViewModel : ObservableObject
         else if (IsEthernetApplied)
         {
             EthernetLevel = "ok";
-            EthernetMessage = $"HMI ağları ekli: {string.Join(", ", added.Select(ip => ip[..ip.LastIndexOf('.')] + ".x"))}";
+            var parts = new List<string>();
+            var nets = state!.AddedIps.Where(x => !x.Contains('/')).Select(ip => ip[..ip.LastIndexOf('.')] + ".x").ToList();
+            if (nets.Count > 0) parts.Add("HMI ağları ekli: " + string.Join(", ", nets));
+            if (state.Routes.Count > 0) parts.Add("HMI yolu ethernet'te: " + string.Join(", ", state.Routes.Select(EthernetState.IpOf)));
+            EthernetMessage = string.Join("  ·  ", parts);
         }
         else if (!e.HasUsableIp)
         {

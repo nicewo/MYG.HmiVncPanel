@@ -6,7 +6,10 @@ namespace MYG.HmiVncPanel.Services;
 
 public sealed record LocalAddress(string Ip, int PrefixLength, string Kind, string Alias, string Description, string? Ssid)
 {
-    public string Detail => Ssid is null ? $"{Kind} · {Alias}" : $"{Kind} · {Alias} · ağ: {Ssid}";
+    /// <summary>Uyarı (ör. Wi-Fi ile aynı ağdaki ethernet adresi).</summary>
+    public string? Note { get; init; }
+
+    public string Detail => (Ssid is null ? $"{Kind} · {Alias}" : $"{Kind} · {Alias} · ağ: {Ssid}") + (Note is null ? "" : $"  ⚠ {Note}");
 
     /// <summary>Fiziksel bağdaştırıcılar üstte, sanal/VPN altta.</summary>
     public bool IsVirtual => Kind == "Sanal/VPN";

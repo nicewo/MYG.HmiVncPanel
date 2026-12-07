@@ -21,7 +21,13 @@ public sealed class EthernetState
     public string AdapterId { get; set; } = "";
     public string AdapterName { get; set; } = "";
     public bool WasDhcp { get; set; }
+    /// <summary>Eklenen adresler; "/32" ekli olanlar tek adreslik (aynı ağ durumu), diğerleri /24.</summary>
     public List<string> AddedIps { get; set; } = [];
+
+    /// <summary>Ethernet'e zorlanan HMI host yolları (ör. "192.168.1.20/32"), yalnız çalışma anı deposunda.</summary>
+    public List<string> Routes { get; set; } = [];
+
+    public static string IpOf(string entry) => entry.Split('/')[0];
 }
 
 /// <summary>
@@ -174,6 +180,85 @@ public sealed class EthernetService(AppLog log)
         return ips.Count;
     }
 
+    /// <summary>IP, verilen adres/önek ağının içinde mi.</summary>
+    public static bool InNetwork(string ip, string netIp, int prefix)
+    {
+        if (!IPAddress.TryParse(ip, out var a) || !IPAddress.TryParse(netIp, out var n)) return false;
+        var mask = prefix <= 0 ? 0u : uint.MaxValue << (32 - Math.Min(prefix, 32));
+        return (ToUInt(a) & mask) == (ToUInt(n) & mask);
+    }
+
+    /// <summary>Hedef, ethernet dışındaki (Wi-Fi / hotspot) açık bir bağdaştırıcının ağında mı.</summary>
+    public static bool IsOnOtherAdapterNetwork(string target, EthernetStatus eth) =>
+        NetworkInterface.GetAllNetworkInterfaces()
+            .Where(n => n.OperationalStatus == OperationalStatus.Up && n.Id != eth.Id && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+            .SelectMany(n => n.GetIPProperties().UnicastAddresses)
+            .Where(u => u.Address.AddressFamily == AddressFamily.InterNetwork && !u.Address.ToString().StartsWith("169.254.", StringComparison.Ordinal))
+            .Any(u => InNetwork(target, u.Address.ToString(), u.PrefixLength));
+
+    /// <summary>
+    /// HMI, Wi-Fi ile aynı ağdayken trafiğin ethernet'ten gitmesi: hedefe /32 host yolu (yalnız çalışma anı deposu).
+    /// Ethernet'te o ağdan IP yoksa tek adreslik (/32) bir IP eklenir; /24 eklenmez, yoksa fabrika ağına giden
+    /// diğer trafik de ethernet'e kayardı. Değişiklik durum dosyasına işlenir ve diğerleri gibi geri alınır.
+    /// </summary>
+    public async Task<bool> AddHmiRouteAsync(EthernetStatus eth, string target)
+    {
+        var state = LoadState();
+        if (state is not null && state.AdapterId != eth.Id)
+        {
+            await RestoreAsync(quiet: true).ConfigureAwait(false);
+            state = null;
+        }
+        var fresh = state is null;
+        state ??= new EthernetState { AdapterId = eth.Id, AdapterName = eth.Name, WasDhcp = eth.Dhcp };
+
+        var route = $"{target}/32";
+        var needIp = !eth.Addresses.Any(a => !a.Ip.StartsWith("169.254.", StringComparison.Ordinal) && InNetwork(target, a.Ip, a.Prefix))
+                     && !state.AddedIps.Any(e => InNetwork(target, EthernetState.IpOf(e), 24));
+        string? srcIp = null;
+        if (needIp)
+        {
+            var net = target[..target.LastIndexOf('.')];
+            var mine = NetworkInterface.GetAllNetworkInterfaces().SelectMany(n => n.GetIPProperties().UnicastAddresses)
+                .Select(u => u.Address.ToString()).ToHashSet();
+            srcIp = new[] { 250, 249, 248, 247 }.Select(h => $"{net}.{h}").First(c => c != target && !mine.Contains(c));
+            state.AddedIps.Add($"{srcIp}/32");
+        }
+        if (!state.Routes.Contains(route)) state.Routes.Add(route);
+        SaveState(state);
+
+        var sb = new StringBuilder();
+        sb.AppendLine(FindIndexScript(eth.Id));
+        if (needIp && eth.Dhcp)
+        {
+            var keep = eth.Addresses.Where(a => !a.Ip.StartsWith("169.254.", StringComparison.Ordinal)).ToList();
+            sb.AppendLine("Set-NetIPInterface -InterfaceIndex $i -AddressFamily IPv4 -Dhcp Disabled -ErrorAction Stop");
+            sb.AppendLine("Get-NetIPAddress -InterfaceIndex $i -AddressFamily IPv4 -ErrorAction SilentlyContinue | Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue");
+            sb.AppendLine("Get-NetRoute -InterfaceIndex $i -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Remove-NetRoute -Confirm:$false -ErrorAction SilentlyContinue");
+            foreach (var (ip, prefix) in keep)
+            {
+                sb.AppendLine($"New-NetIPAddress -InterfaceIndex $i -IPAddress '{ip}' -PrefixLength {prefix} -ErrorAction SilentlyContinue | Out-Null");
+            }
+        }
+        if (srcIp is not null)
+        {
+            sb.AppendLine($"New-NetIPAddress -InterfaceIndex $i -IPAddress '{srcIp}' -PrefixLength 32 -ErrorAction Stop | Out-Null");
+        }
+        sb.AppendLine($"Remove-NetRoute -InterfaceIndex $i -DestinationPrefix '{route}' -Confirm:$false -ErrorAction SilentlyContinue");
+        sb.AppendLine($"New-NetRoute -InterfaceIndex $i -DestinationPrefix '{route}' -NextHop '0.0.0.0' -RouteMetric 1 -PolicyStore ActiveStore -ErrorAction Stop | Out-Null");
+
+        var r = await RunPs(sb.ToString(), TimeSpan.FromSeconds(60)).ConfigureAwait(false);
+        if (!r.Ok || r.Output.Contains("ADAPTOR_YOK", StringComparison.Ordinal))
+        {
+            log.Error($"HMI yolu ethernet'e alınamadı: {r.Combined}");
+            if (fresh) await RestoreAsync(quiet: true).ConfigureAwait(false);
+            return false;
+        }
+        log.Success($"{target} için trafik {eth.Name} üzerinden gidiyor" +
+                    (srcIp is null ? "." : $" (ethernet'e {srcIp}/32 eklendi{(eth.Dhcp ? ", kart geçici olarak sabit IP'de" : "")})."));
+        return true;
+    }
+
     /// <summary>Panelin yaptığı değişikliği geri alır (durum dosyası yoksa bir şey yapmaz).</summary>
     public async Task<bool> RestoreAsync(bool quiet = false)
     {
@@ -213,7 +298,11 @@ public sealed class EthernetService(AppLog log)
     {
         var sb = new StringBuilder();
         sb.AppendLine(FindIndexScript(s.AdapterId));
-        foreach (var ip in s.AddedIps)
+        foreach (var route in s.Routes)
+        {
+            sb.AppendLine($"Remove-NetRoute -InterfaceIndex $i -DestinationPrefix '{route}' -Confirm:$false -ErrorAction SilentlyContinue");
+        }
+        foreach (var ip in s.AddedIps.Select(EthernetState.IpOf))
         {
             sb.AppendLine($"Remove-NetIPAddress -InterfaceIndex $i -IPAddress '{ip}' -Confirm:$false -ErrorAction SilentlyContinue");
         }
