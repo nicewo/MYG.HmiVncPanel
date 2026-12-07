@@ -13,6 +13,8 @@ public static class CleanupWatchdog
     public static void Start(int port, string firewallRule, string? tvnserverExe)
     {
         var exe = (tvnserverExe ?? "").Replace("'", "''", StringComparison.Ordinal);
+        var self = (Environment.ProcessPath ?? "").Replace("'", "''", StringComparison.Ordinal);
+        var stateFile = Path.Combine(AppPaths.DataFolder, "ethernet-state.json").Replace("'", "''", StringComparison.Ordinal);
         var script = $$"""
             Wait-Process -Id {{Environment.ProcessId}} -ErrorAction SilentlyContinue
             if ('{{exe}}') { & '{{exe}}' -controlapp -shutdown 2>$null; Start-Sleep -Milliseconds 800 }
@@ -27,6 +29,7 @@ public static class CleanupWatchdog
             }
             netsh advfirewall firewall delete rule name={{firewallRule}} | Out-Null
             netsh advfirewall firewall delete rule name={{QrWebServer.FirewallRuleName}} | Out-Null
+            if (Test-Path '{{stateFile}}') { & '{{self}}' --restore-network }
             """;
         var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
         var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"))

@@ -181,6 +181,21 @@
                     <StackPanel>
                         <TextBlock Text="{Binding StateText}" FontWeight="SemiBold" />
                         <TextBlock Text="{Binding StateDetail}" Style="{StaticResource Hint}" MaxWidth="300" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                        <TextBlock Text="{Binding SessionText}" FontSize="12" MaxWidth="300" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{StaticResource Green}" />
+                                    <Style.Triggers>
+                                        <Trigger Property="Text" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </Trigger>
+                                        <DataTrigger Binding="{Binding SessionText}" Value="Telefon bağlı değil">
+                                            <Setter Property="Foreground" Value="{StaticResource Muted}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                     </StackPanel>
                 </StackPanel>
             </Border>
@@ -375,10 +390,68 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="14" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="14" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <Border Style="{StaticResource CardStyle}">
+                <!-- Ethernet (HMI tarafı) -->
+                <Border Style="{StaticResource CardStyle}" Padding="16,12">
+                    <StackPanel>
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                                <Button Content="Eski ayara dön" Command="{Binding RestoreEthernetCommand}" Padding="10,5" Margin="0,0,6,0"
+                                        Visibility="{Binding IsEthernetApplied, Converter={StaticResource BoolToVis}}"
+                                        ToolTip="Panelin eklediği IP'leri kaldır, kartı eski haline (DHCP/sabit) döndür" />
+                                <Button Style="{StaticResource PrimaryButton}" Content="HMI ağlarını ekle" Command="{Binding ApplyHmiNetworksCommand}" Padding="10,5"
+                                        ToolTip="Ethernet'e yaygın HMI ağlarından birer .250 adresi ekler (192.168.0/1/2/10/100.x, 10.0.0.x), sonra tarar. Wi-Fi ağıyla çakışanlar atlanır; panel kapanınca geri alınır." />
+                            </StackPanel>
+                            <Ellipse Width="10" Height="10" Margin="0,0,10,0" VerticalAlignment="Center">
+                                <Ellipse.Style>
+                                    <Style TargetType="Ellipse">
+                                        <Setter Property="Fill" Value="{StaticResource Muted}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding EthernetLevel}" Value="ok">
+                                                <Setter Property="Fill" Value="{StaticResource Green}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding EthernetLevel}" Value="warn">
+                                                <Setter Property="Fill" Value="{StaticResource Yellow}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding EthernetLevel}" Value="error">
+                                                <Setter Property="Fill" Value="{StaticResource Red}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Ellipse.Style>
+                            </Ellipse>
+                            <StackPanel>
+                                <TextBlock FontWeight="SemiBold">
+                                    <Run Text="Ethernet (HMI tarafı)" />
+                                    <Run Text="{Binding EthernetTitle, Mode=OneWay}" FontWeight="Normal" Foreground="{StaticResource Muted}" FontSize="12" />
+                                </TextBlock>
+                                <TextBlock Text="{Binding EthernetDetail}" FontFamily="Cascadia Mono, Consolas" FontSize="12" Foreground="{StaticResource Accent}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </DockPanel>
+                        <TextBlock Text="{Binding EthernetMessage}" Margin="20,4,0,0" FontSize="12" TextWrapping="Wrap">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{StaticResource Muted}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding EthernetLevel}" Value="warn">
+                                            <Setter Property="Foreground" Value="{StaticResource Yellow}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding EthernetLevel}" Value="error">
+                                            <Setter Property="Foreground" Value="{StaticResource Red}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Row="2" Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <DockPanel>
                             <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Yenile" Command="{Binding RefreshAddressesCommand}" />
@@ -418,7 +491,7 @@
                     </StackPanel>
                 </Border>
 
-                <Border Grid.Row="2" Style="{StaticResource CardStyle}">
+                <Border Grid.Row="4" Style="{StaticResource CardStyle}">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />

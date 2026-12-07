@@ -19,6 +19,13 @@ public static class Program
     {
         VelopackApp.Build().Run();
 
+        if (args.Contains("--restore-network"))
+        {
+            // Bekçi (yönetici) çağırır: panelin ethernet'e eklediği adresleri geri al, arayüz açma
+            if (IsAdministrator()) Services.EthernetService.RestoreNow();
+            return 0;
+        }
+
         if (!IsAdministrator())
         {
             return RelaunchAsAdmin(args);

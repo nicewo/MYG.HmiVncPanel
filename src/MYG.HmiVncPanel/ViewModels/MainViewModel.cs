@@ -25,6 +25,8 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly UpdateService _updates;
     private readonly VncInstaller _installer;
     private readonly QrWebServer _qr;
+    private readonly EthernetService _eth;
+    private readonly DispatcherTimer _sessionTimer;
 
     /// <summary>Görünümün verdiği Evet/Hayır sorusu (ViewModel MessageBox'a doğrudan bağlı olmasın).</summary>
     public Func<string, bool> Confirm { get; set; } = _ => true;
@@ -37,6 +39,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         _installer = installer;
         _qr = new QrWebServer(log, () => Port);
+        _eth = new EthernetService(log);
+        _sessionTimer = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, async (_, _) => await UpdateSessionsAsync(), _ui);
         _log = log;
         _settings = settings;
         _forward = forward;
@@ -56,7 +60,8 @@ public sealed partial class MainViewModel : ObservableObject
         VersionText = $"v{_updates.CurrentVersion}";
         IsVncInstalled = _vnc.IsInstalled;
 
-        NetworkChange.NetworkAddressChanged += (_, _) => _ui.BeginInvoke(() => _ = RefreshAddressesAsync());
+        NetworkChange.NetworkAddressChanged += (_, _) => _ui.BeginInvoke(OnNetworkChanged);
+        NetworkChange.NetworkAvailabilityChanged += (_, _) => _ui.BeginInvoke(OnNetworkChanged);
     }
 
     // ---------------- Durum ----------------
@@ -132,6 +137,47 @@ public sealed partial class MainViewModel : ObservableObject
             StateText = "Kapalı";
             StateDetail = "Paylaşım ve yönlendirme yok";
         }
+
+        var active = State != PanelState.Off;
+        if (active != KeepAwake.IsOn)
+        {
+            KeepAwake.Set(active);
+            if (active) _log.Info("Yönlendirme/paylaşım açıkken PC uyku moduna geçmeyecek.");
+        }
+        if (active) _sessionTimer.Start();
+        else
+        {
+            _sessionTimer.Stop();
+            SessionText = "";
+        }
+    }
+
+    // ---------------- Canlı oturum (telefon bağlı mı) ----------------
+
+    [ObservableProperty] public partial string SessionText { get; set; } = "";
+    private string _lastSession = "";
+
+    private async Task UpdateSessionsAsync()
+    {
+        var target = State == PanelState.Forwarding ? _forward.GetForwards(Port).FirstOrDefault()?.TargetAddress : null;
+        var (phones, hmiUp) = await Task.Run(() =>
+            (SessionMonitor.GetPhones(Port), target is not null && SessionMonitor.IsConnectedTo(target, Port)));
+        if (State == PanelState.Off) return;
+
+        var text = phones.Count == 0
+            ? "Telefon bağlı değil"
+            : $"Telefon bağlı: {string.Join(", ", phones)}";
+        if (State == PanelState.Forwarding && phones.Count > 0)
+        {
+            text += hmiUp ? "  ·  HMI bağlantısı var" : "  ·  HMI'ye bağlanılamıyor!";
+        }
+        SessionText = text;
+        if (text != _lastSession)
+        {
+            _lastSession = text;
+            _log.Write(phones.Count > 0 && (State != PanelState.Forwarding || hmiUp) ? LogLevel.Success
+                       : phones.Count > 0 ? LogLevel.Error : LogLevel.Info, text);
+        }
     }
 
     private string? _sharedTitle;
@@ -170,6 +216,11 @@ public sealed partial class MainViewModel : ObservableObject
             }
             await _vnc.StopAsync();
             await _qr.StopAsync(); // önceki oturumdan kalmış QR firewall kuralı
+            if (EthernetService.IsApplied)
+            {
+                _log.Warn("Önceki oturumdan kalmış ethernet ayarı geri alınıyor...");
+                await _eth.RestoreAsync();
+            }
             CleanupWatchdog.Start(Port, PortForwardService.FirewallRuleName, _vnc.ExePath);
             if (!_vnc.IsInstalled)
             {
@@ -177,6 +228,7 @@ public sealed partial class MainViewModel : ObservableObject
             }
         });
         await RefreshAddressesAsync();
+        RefreshEthernet();
         await RefreshWindowsAsync();
         _ = CheckForUpdatesCoreAsync(manual: false);
         // Açılışta ağdaki VNC cihazlarını kendiliğinden bul
@@ -186,6 +238,9 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Kapanışta her şey kapatılır; arkada hiçbir şey çalışır kalmaz.</summary>
     public async Task ShutdownAsync()
     {
+        _sessionTimer.Stop();
+        KeepAwake.Set(false);
+        await _eth.RestoreAsync(quiet: true);
         await _qr.StopAsync();
         await _vnc.StopAsync();
         await _forward.RemoveAsync(Port, quiet: true);
@@ -195,6 +250,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Windows kapanış/oturum kapatma: senkron ve hızlı temizlik.</summary>
     public void ShutdownNow()
     {
+        EthernetService.RestoreNow();
         _qr.StopNow();
         VncShareService.KillNow();
         _forward.RemoveNow(Port);
@@ -301,8 +357,7 @@ public sealed partial class MainViewModel : ObservableObject
         ScanProgress = 0;
         try
         {
-            if (Addresses.Count == 0) await RefreshAddressesAsync();
-            var locals = Addresses.ToList();
+            var locals = (await NetworkInfoService.GetAsync()).ToList();
             var nets = VncScanner.DescribeNetworks(locals);
             if (nets.Count == 0)
             {
@@ -471,9 +526,115 @@ public sealed partial class MainViewModel : ObservableObject
     {
         UiHangDetector.Mark("adres listesi");
         var list = await NetworkInfoService.GetAsync();
+        var hidden = EthernetService.LoadState()?.AddedIps.ToHashSet() ?? [];
         Addresses.Clear();
-        foreach (var a in list) Addresses.Add(a);
+        foreach (var a in list.Where(a => !hidden.Contains(a.Ip))) Addresses.Add(a);
     }
+
+    private void OnNetworkChanged()
+    {
+        _ = RefreshAddressesAsync();
+        RefreshEthernet();
+    }
+
+    // ---------------- Ethernet (HMI tarafı) ----------------
+
+    [ObservableProperty] public partial string EthernetTitle { get; set; } = "Ethernet";
+    [ObservableProperty] public partial string EthernetDetail { get; set; } = "";
+    [ObservableProperty] public partial string EthernetMessage { get; set; } = "";
+
+    /// <summary>ok / warn / error / none — kart rengi için.</summary>
+    [ObservableProperty] public partial string EthernetLevel { get; set; } = "none";
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ApplyHmiNetworksCommand))]
+    public partial bool HasEthernet { get; set; }
+
+    [ObservableProperty] public partial bool IsEthernetApplied { get; set; }
+
+    private EthernetStatus? _ethernet;
+
+    private void RefreshEthernet()
+    {
+        var all = EthernetService.GetAdapters();
+        _ethernet = all.FirstOrDefault();
+        var state = EthernetService.LoadState();
+        IsEthernetApplied = state is not null;
+        HasEthernet = _ethernet is not null;
+        if (_ethernet is not { } e)
+        {
+            EthernetTitle = "Ethernet";
+            EthernetDetail = "";
+            EthernetMessage = "Kablolu ethernet kartı bulunamadı (USB ethernet takılı değil olabilir).";
+            EthernetLevel = "none";
+            return;
+        }
+
+        EthernetTitle = e.LinkUp ? $"{e.Name}  ·  {FormatSpeed(e.SpeedMbps)}" : e.Name;
+        var added = state?.AddedIps.ToHashSet() ?? [];
+        var own = e.Addresses.Where(a => !added.Contains(a.Ip)).Select(a => $"{a.Ip}/{a.Prefix}").ToList();
+        EthernetDetail = (own.Count == 0 ? "IP yok" : string.Join(", ", own)) + (e.Dhcp ? "  (DHCP)" : "  (sabit)");
+
+        if (!e.LinkUp)
+        {
+            EthernetLevel = "error";
+            EthernetMessage = "Kablo takılı değil ya da karşı taraf (HMI/switch) kapalı.";
+        }
+        else if (IsEthernetApplied)
+        {
+            EthernetLevel = "ok";
+            EthernetMessage = $"HMI ağları ekli: {string.Join(", ", added.Select(ip => ip[..ip.LastIndexOf('.')] + ".x"))}";
+        }
+        else if (!e.HasUsableIp)
+        {
+            EthernetLevel = "warn";
+            EthernetMessage = e.OnlyApipa
+                ? "Ethernet'te gerçek IP yok (169.254.x.x). HMI'ye ulaşmak için 'HMI ağlarını ekle'."
+                : "Ethernet'te IP yok. HMI'ye ulaşmak için 'HMI ağlarını ekle'.";
+        }
+        else
+        {
+            EthernetLevel = "ok";
+            EthernetMessage = "Kablo bağlı. HMI farklı bir ağdaysa 'HMI ağlarını ekle'.";
+        }
+    }
+
+    private static string FormatSpeed(long mbps) => mbps >= 1000 ? $"{mbps / 1000.0:0.#} Gbps" : $"{mbps} Mbps";
+
+    private bool CanApplyHmiNetworks() => HasEthernet && !IsBusy;
+
+    [RelayCommand(CanExecute = nameof(CanApplyHmiNetworks))]
+    private Task ApplyHmiNetworksAsync() => RunBusyAsync(async () =>
+    {
+        RefreshEthernet();
+        if (_ethernet is not { } e) return;
+        if (EthernetService.IsApplied) await _eth.RestoreAsync(quiet: true);
+        var ips = EthernetService.PlanAddresses(_settings.Settings.HmiSubnets);
+        _log.Info($"{e.Name}: HMI ağları ekleniyor ({ips.Count} ağ)...");
+        UiHangDetector.Mark("ethernet ayarı");
+        if (await _eth.ApplyAsync(e, ips) == 0) return;
+        // Windows adres çakışma denetimini bitirsin
+        await Task.Delay(3000);
+        RefreshEthernet();
+        _ = RefreshAddressesAsync();
+        _ = ScanAfterBusyAsync();
+    });
+
+    private async Task ScanAfterBusyAsync()
+    {
+        while (IsBusy) await Task.Delay(200);
+        await ScanAsync();
+    }
+
+    [RelayCommand]
+    private Task RestoreEthernetAsync() => RunBusyAsync(async () =>
+    {
+        UiHangDetector.Mark("ethernet geri alma");
+        await _eth.RestoreAsync();
+        await Task.Delay(1500);
+        RefreshEthernet();
+        _ = RefreshAddressesAsync();
+    });
 
     [RelayCommand]
     private void CopyAddress(LocalAddress? a)
@@ -526,6 +687,8 @@ public sealed partial class MainViewModel : ObservableObject
         IsBusy = true;
         await _vnc.StopAsync();
         await _forward.RemoveAsync(Port, quiet: true);
+        await _eth.RestoreAsync(quiet: true);
+        await _qr.StopAsync();
         _updates.ApplyAndRestart();
     }
 }

@@ -7,6 +7,12 @@ public sealed class AppSettings
     /// <summary>Telefonun bağlandığı ve HMI'ye iletilen VNC portu.</summary>
     public int Port { get; set; } = 5900;
 
+    /// <summary>
+    /// "HMI ağlarını ekle" ile ethernet'e .250 adresi eklenecek /24 ağlar. Wi-Fi/hotspot ağıyla çakışanlar atlanır.
+    /// </summary>
+    public List<string> HmiSubnets { get; set; } =
+        ["192.168.0", "192.168.1", "192.168.2", "192.168.10", "192.168.100", "10.0.0"];
+
     /// <summary>Son kullanılan HMI IP'leri (en yenisi başta).</summary>
     public List<string> RecentIps { get; set; } = [];
 }
