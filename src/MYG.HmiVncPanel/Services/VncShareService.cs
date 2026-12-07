@@ -108,6 +108,17 @@ public sealed class VncShareService(AppLog log)
         }
     }
 
+    /// <summary>Windows kapanırken: beklemeden tvnserver'ı sonlandırır.</summary>
+    public static void KillNow()
+    {
+        foreach (var p in Process.GetProcessesByName(ServiceName))
+        {
+            try { p.Kill(); }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            finally { p.Dispose(); }
+        }
+    }
+
     /// <summary>tvnserver'ı başlatır ve yalnız verilen başlıklı pencereyi paylaşır.</summary>
     public async Task<bool> ShareWindowAsync(string title)
     {

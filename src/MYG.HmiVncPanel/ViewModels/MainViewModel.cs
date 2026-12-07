@@ -187,6 +187,14 @@ public sealed partial class MainViewModel : ObservableObject
         _updates.ApplyOnExit();
     }
 
+    /// <summary>Windows kapanış/oturum kapatma: senkron ve hızlı temizlik.</summary>
+    public void ShutdownNow()
+    {
+        VncShareService.KillNow();
+        _forward.RemoveNow(Port);
+        _log.Info("Windows kapanıyor: yönlendirme, firewall kuralı ve paylaşım kapatıldı.");
+    }
+
     // ---------------- HMI'ye yönlendirme ----------------
 
     private bool TryGetIp(out string ip)

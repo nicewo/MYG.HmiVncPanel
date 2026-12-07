@@ -28,6 +28,7 @@ Yönlendirme ve paylaşım aynı portu (5900) kullandığından biri açılınca
 ### Arkada hiçbir şey açık kalmaz
 - Açılışta 5900'deki eski yönlendirmeler ve kalmış TightVNC kapatılır.
 - Kapatınca (X dahil) her şey kapatılır.
+- Panel açıkken Windows kapatılır / yeniden başlatılır / oturum kapatılırsa temizlik beklemeden yapılır (portproxy ve firewall kuralı kalıcı olduğu için yeniden başlatmadan sonra açık kalmasın).
 - Program Görev Yöneticisi'nden sonlandırılır ya da çökerse gizli bir bekçi (PowerShell) temizliği yapar ve kendi de kapanır.
 - Windows ile otomatik başlamaz.
 

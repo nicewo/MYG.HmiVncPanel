@@ -96,6 +96,32 @@ public sealed class PortForwardService(AppLog log)
         return true;
     }
 
+    /// <summary>
+    /// Windows kapanırken/oturum kapanırken: async beklemeden, kısa zaman aşımlı temizlik.
+    /// Windows bu sırada uygulamaya birkaç saniye tanır; portproxy ve firewall kuralı kalıcı olduğu için
+    /// silinmezse yeniden başlatmadan sonra da açık kalırdı.
+    /// </summary>
+    public void RemoveNow(int port)
+    {
+        foreach (var f in GetForwards(port))
+        {
+            RunQuick(Netsh, "interface", "portproxy", "delete", "v4tov4", $"listenaddress={f.ListenAddress}", $"listenport={f.ListenPort}");
+        }
+        RunQuick(Netsh, "advfirewall", "firewall", "delete", "rule", $"name={FirewallRuleName}");
+    }
+
+    private static void RunQuick(string exe, params string[] args)
+    {
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true };
+            foreach (var a in args) psi.ArgumentList.Add(a);
+            using var p = System.Diagnostics.Process.Start(psi);
+            p?.WaitForExit(2000);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+    }
+
     /// <summary>netsh portproxy, "IP Yardımcısı" (iphlpsvc) servisi çalışmıyorsa sessizce işlemez.</summary>
     private async Task EnsureIpHelperAsync()
     {
