@@ -24,6 +24,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly VncShareService _vnc;
     private readonly UpdateService _updates;
     private readonly VncInstaller _installer;
+    private readonly QrWebServer _qr;
 
     /// <summary>Görünümün verdiği Evet/Hayır sorusu (ViewModel MessageBox'a doğrudan bağlı olmasın).</summary>
     public Func<string, bool> Confirm { get; set; } = _ => true;
@@ -35,6 +36,7 @@ public sealed partial class MainViewModel : ObservableObject
         VncInstaller installer)
     {
         _installer = installer;
+        _qr = new QrWebServer(log, () => Port);
         _log = log;
         _settings = settings;
         _forward = forward;
@@ -167,6 +169,7 @@ public sealed partial class MainViewModel : ObservableObject
                 _log.Warn($"Önceden kalmış {removed.Count} yönlendirme kapatıldı: {string.Join(", ", removed)}");
             }
             await _vnc.StopAsync();
+            await _qr.StopAsync(); // önceki oturumdan kalmış QR firewall kuralı
             CleanupWatchdog.Start(Port, PortForwardService.FirewallRuleName, _vnc.ExePath);
             if (!_vnc.IsInstalled)
             {
@@ -183,6 +186,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Kapanışta her şey kapatılır; arkada hiçbir şey çalışır kalmaz.</summary>
     public async Task ShutdownAsync()
     {
+        await _qr.StopAsync();
         await _vnc.StopAsync();
         await _forward.RemoveAsync(Port, quiet: true);
         _updates.ApplyOnExit();
@@ -191,6 +195,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Windows kapanış/oturum kapatma: senkron ve hızlı temizlik.</summary>
     public void ShutdownNow()
     {
+        _qr.StopNow();
         VncShareService.KillNow();
         _forward.RemoveNow(Port);
         _log.Info("Windows kapanıyor: yönlendirme, firewall kuralı ve paylaşım kapatıldı.");
@@ -481,6 +486,10 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (System.Runtime.InteropServices.COMException) { }
     }
+
+    /// <summary>QR'a konacak link (yerel bağlantı sayfası); sayfa açılamazsa null.</summary>
+    public async Task<string?> GetQrUrlAsync(LocalAddress a) =>
+        await _qr.EnsureStartedAsync() ? $"http://{a.Ip}:{_qr.Port}/" : null;
 
     // ---------------- Günlük ----------------
 

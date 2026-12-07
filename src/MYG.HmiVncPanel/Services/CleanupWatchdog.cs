@@ -26,6 +26,7 @@ public static class CleanupWatchdog
                 }
             }
             netsh advfirewall firewall delete rule name={{firewallRule}} | Out-Null
+            netsh advfirewall firewall delete rule name={{QrWebServer.FirewallRuleName}} | Out-Null
             """;
         var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
         var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"))

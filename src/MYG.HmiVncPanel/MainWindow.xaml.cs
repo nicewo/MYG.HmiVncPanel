@@ -90,11 +90,12 @@ public partial class MainWindow : Window
         else SystemCommands.MaximizeWindow(this);
     }
 
-    private void OnShowQr(object sender, RoutedEventArgs e)
+    private async void OnShowQr(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is Services.LocalAddress a)
+        if ((sender as FrameworkElement)?.DataContext is Services.LocalAddress a
+            && await _vm.GetQrUrlAsync(a) is { } url)
         {
-            QrDialog.Show(this, a, _vm.Port);
+            QrDialog.Show(this, a, url, _vm.Port);
         }
     }
 

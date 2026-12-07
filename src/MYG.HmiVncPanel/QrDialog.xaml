@@ -8,27 +8,20 @@
         <StackPanel>
             <TextBlock Style="{StaticResource CardTitle}" Text="Telefonun kamerasıyla okut" />
             <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,12"
-                       Text="Bağlantı VNC uygulamasında (RealVNC Viewer) açılır. Şifreyi uygulama sorar; QR'a şifre konamıyor." />
-
-            <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                <RadioButton x:Name="AndroidOpt" Content="Android  (vnc://)" IsChecked="True" Foreground="{StaticResource Text}"
-                             Margin="0,0,18,0" Checked="OnSchemeChanged" />
-                <RadioButton x:Name="IosOpt" Content="iPhone  (RealVNC bağlantısı)" Foreground="{StaticResource Text}"
-                             Checked="OnSchemeChanged" />
-            </StackPanel>
+                       Text="Açılan sayfa RealVNC Viewer'ı bu PC'nin adresiyle başlatır (Android ve iPhone). İnternet gerekmez. Şifreyi RealVNC sorar." />
 
             <!-- QR'ın etrafında beyaz boşluk şart, yoksa koyu zeminde okunmaz -->
             <Border Background="White" CornerRadius="10" Padding="14" HorizontalAlignment="Center">
                 <Image x:Name="QrImage" Width="280" Height="280" RenderOptions.BitmapScalingMode="NearestNeighbor" />
             </Border>
 
-            <TextBox x:Name="UriText" Margin="0,12,0,0" IsReadOnly="True" HorizontalContentAlignment="Center"
-                     Background="{StaticResource Input}" Foreground="{StaticResource Accent}" BorderBrush="{StaticResource CardBorder}"
-                     FontFamily="Cascadia Mono, Consolas" FontSize="13" Padding="6" />
+            <TextBlock x:Name="VncText" Margin="0,12,0,0" HorizontalAlignment="Center"
+                       FontFamily="Cascadia Mono, Consolas" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource Accent}" />
+            <TextBlock x:Name="UrlText" HorizontalAlignment="Center" Style="{StaticResource Hint}" FontFamily="Cascadia Mono, Consolas" />
             <TextBlock x:Name="NetworkHint" Style="{StaticResource Hint}" Margin="0,8,0,0" TextAlignment="Center" />
 
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-                <Button Content="Bağlantıyı kopyala" Click="OnCopy" />
+                <Button Content="Adresi kopyala" Click="OnCopy" />
                 <Button Style="{StaticResource PrimaryButton}" Content="Kapat" IsCancel="True" IsDefault="True" Margin="8,0,0,0" />
             </StackPanel>
         </StackPanel>
