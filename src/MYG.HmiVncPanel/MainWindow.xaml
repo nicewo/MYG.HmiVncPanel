@@ -11,6 +11,12 @@
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource Bg}" FontFamily="Segoe UI" FontSize="13"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+    <!-- Başlık çubuğu uygulamanın içinde: Windows'un kendi çerçevesi yok, sürükleme / çift tıkla büyütme /
+         Aero Snap / kenardan boyutlandırma WindowChrome ile korunur -->
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="62" ResizeBorderThickness="6" GlassFrameThickness="0,0,0,1"
+                      CornerRadius="0" UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
 
@@ -43,6 +49,57 @@
             </Setter>
         </Style>
 
+        <Style x:Key="CaptionButton" TargetType="Button">
+            <Setter Property="Width" Value="46" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Foreground" Value="{StaticResource Muted}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="B" Background="{TemplateBinding Background}">
+                            <TextBlock Text="{TemplateBinding Content}" FontFamily="{TemplateBinding FontFamily}" FontSize="{TemplateBinding FontSize}"
+                                       Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="#2A3038" />
+                                <Setter Property="Foreground" Value="{StaticResource Text}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="#353C46" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="CloseCaptionButton" TargetType="Button" BasedOn="{StaticResource CaptionButton}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="B" Background="Transparent">
+                            <TextBlock x:Name="T" Text="{TemplateBinding Content}" FontFamily="{TemplateBinding FontFamily}" FontSize="{TemplateBinding FontSize}"
+                                       Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="#C42B1C" />
+                                <Setter TargetName="T" Property="Foreground" Value="White" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="#A02417" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="Chip" TargetType="Button" BasedOn="{StaticResource BaseButton}">
             <Setter Property="Padding" Value="9,3" />
             <Setter Property="Margin" Value="0,0,6,6" />
@@ -53,21 +110,27 @@
         </Style>
     </Window.Resources>
 
-    <Grid Margin="18">
+    <Border x:Name="RootBorder" BorderThickness="1" BorderBrush="#2C323A">
+    <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Üst bant: başlık + durum -->
-        <Grid Grid.Row="0" Margin="0,0,0,14">
+        <!-- Başlık çubuğu: uygulama başlığı + durum + kendi pencere butonlarımız -->
+        <DockPanel Grid.Row="0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                <Button Style="{StaticResource CaptionButton}" Content="&#xE921;" ToolTip="Simge durumuna küçült" Click="OnMinimize" />
+                <Button x:Name="MaxButton" Style="{StaticResource CaptionButton}" Content="&#xE922;" ToolTip="Ekranı kapla" Click="OnMaximizeRestore" />
+                <Button Style="{StaticResource CloseCaptionButton}" Content="&#xE8BB;" ToolTip="Kapat (yönlendirme ve paylaşım kapatılır)" Click="OnCloseClick" />
+            </StackPanel>
+        <Grid Margin="18,14,14,12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <Image Source="Assets/app.png" Width="40" Height="40" Margin="0,0,12,0" />
+            <Image Source="Assets/app.png" Width="36" Height="36" Margin="0,0,12,0" VerticalAlignment="Center" />
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                 <TextBlock FontSize="20" FontWeight="SemiBold">
                     <Run Text="HMI VNC Paneli" />
@@ -75,8 +138,10 @@
                 </TextBlock>
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Style="{StaticResource Hint}" Text="Telefon → bu PC → HMI port yönlendirme · TightVNC pencere paylaşımı · MYG TECH" VerticalAlignment="Center" />
-                    <Button Style="{StaticResource LinkButton}" Content="Güncellemeleri denetle" Command="{Binding CheckForUpdatesCommand}" Margin="8,0,0,0" />
-                    <Button Style="{StaticResource LinkButton}" Content="Ayar / günlük klasörü" Command="{Binding OpenDataFolderCommand}" />
+                    <Button Style="{StaticResource LinkButton}" Content="Güncellemeleri denetle" Command="{Binding CheckForUpdatesCommand}" Margin="8,0,0,0"
+                            WindowChrome.IsHitTestVisibleInChrome="True" />
+                    <Button Style="{StaticResource LinkButton}" Content="Ayar / günlük klasörü" Command="{Binding OpenDataFolderCommand}"
+                            WindowChrome.IsHitTestVisibleInChrome="True" />
                 </StackPanel>
             </StackPanel>
 
@@ -120,9 +185,17 @@
                 </StackPanel>
             </Border>
         </Grid>
+        </DockPanel>
+
+        <!-- İçerik -->
+        <Grid Grid.Row="1" Margin="18,0,18,18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
 
         <!-- Güncelleme hazır bandı -->
-        <Border Grid.Row="1" Margin="0,0,0,12" Padding="14,8" CornerRadius="8" Background="#2B2112" BorderBrush="{StaticResource Orange}" BorderThickness="1"
+        <Border Grid.Row="0" Margin="0,0,0,12" Padding="14,8" CornerRadius="8" Background="#2B2112" BorderBrush="{StaticResource Orange}" BorderThickness="1"
                 Visibility="{Binding IsUpdateReady, Converter={StaticResource BoolToVis}}">
             <DockPanel>
                 <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Background="{StaticResource Orange}" BorderBrush="{StaticResource Orange}"
@@ -134,7 +207,7 @@
             </DockPanel>
         </Border>
 
-        <Grid Grid.Row="2">
+        <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="1.05*" />
                 <ColumnDefinition Width="14" />
@@ -320,9 +393,12 @@
             </Grid>
         </Grid>
 
+        </Grid>
+
         <!-- Kapanış örtüsü -->
-        <Border x:Name="ClosingOverlay" Grid.RowSpan="3" Background="#CC16191D" Visibility="Collapsed" CornerRadius="10">
+        <Border x:Name="ClosingOverlay" Grid.RowSpan="2" Background="#CC16191D" Visibility="Collapsed">
             <TextBlock Text="Kapatılıyor... yönlendirme ve paylaşım kapatılıyor" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="16" />
         </Border>
     </Grid>
+    </Border>
 </Window>
