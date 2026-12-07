@@ -7,7 +7,7 @@
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
         Title="HMI VNC Paneli" Icon="Assets/app.ico"
-        Width="1080" Height="720" MinWidth="860" MinHeight="560"
+        Width="1100" Height="800" MinWidth="880" MinHeight="620"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource Bg}" FontFamily="Segoe UI" FontSize="13"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
@@ -259,6 +259,66 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+
+                        <!-- Ağdaki VNC cihazları -->
+                        <Border Height="1" Background="{StaticResource CardBorder}" Margin="0,8,0,10" />
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Command="{Binding ScanCommand}" Padding="12,5"
+                                    ToolTip="Bu PC'nin bağlı olduğu ağlarda VNC portu açık cihazları bul">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBlock Text="Tara" />
+                                </StackPanel>
+                            </Button>
+                            <StackPanel>
+                                <TextBlock Text="Ağdaki VNC cihazları" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding ScanStatus}" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                            </StackPanel>
+                        </DockPanel>
+                        <ProgressBar Height="3" Margin="0,6,0,0" Value="{Binding ScanProgress}" Maximum="100" BorderThickness="0"
+                                     Background="{StaticResource Input}" Foreground="{StaticResource Accent}"
+                                     Visibility="{Binding IsScanning, Converter={StaticResource BoolToVis}}" />
+                        <ItemsControl ItemsSource="{Binding Devices}" Margin="0,8,0,0" MaxHeight="170">
+                            <ItemsControl.Template>
+                                <ControlTemplate TargetType="ItemsControl">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                        <ItemsPresenter />
+                                    </ScrollViewer>
+                                </ControlTemplate>
+                            </ItemsControl.Template>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Margin="0,0,0,5" Padding="10,6" HorizontalContentAlignment="Stretch"
+                                            Background="{StaticResource Input}" BorderBrush="{StaticResource CardBorder}"
+                                            Command="{Binding DataContext.ForwardToDeviceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                            CommandParameter="{Binding}" ToolTip="Tıkla: telefonu bu cihaza yönlendir">
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right" Text="Yönlendir ›" Foreground="{StaticResource Accent}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <Ellipse DockPanel.Dock="Left" Width="8" Height="8" Margin="0,0,10,0" VerticalAlignment="Center">
+                                                <Ellipse.Style>
+                                                    <Style TargetType="Ellipse">
+                                                        <Setter Property="Fill" Value="{StaticResource Yellow}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsVnc}" Value="True">
+                                                                <Setter Property="Fill" Value="{StaticResource Green}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Ellipse.Style>
+                                            </Ellipse>
+                                            <StackPanel>
+                                                <TextBlock>
+                                                    <Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" />
+                                                    <Run Text="  " />
+                                                    <Run Text="{Binding Ip, Mode=OneWay}" FontFamily="Cascadia Mono, Consolas" Foreground="{StaticResource Accent}" />
+                                                </TextBlock>
+                                                <TextBlock Text="{Binding Detail}" Style="{StaticResource Hint}" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                     </StackPanel>
                 </Border>
 
@@ -352,6 +412,66 @@
                                         </StackPanel>
                                     </Button>
                                     </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <!-- Ağdaki VNC cihazları -->
+                        <Border Height="1" Background="{StaticResource CardBorder}" Margin="0,8,0,10" />
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Command="{Binding ScanCommand}" Padding="12,5"
+                                    ToolTip="Bu PC'nin bağlı olduğu ağlarda VNC portu açık cihazları bul">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBlock Text="Tara" />
+                                </StackPanel>
+                            </Button>
+                            <StackPanel>
+                                <TextBlock Text="Ağdaki VNC cihazları" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding ScanStatus}" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                            </StackPanel>
+                        </DockPanel>
+                        <ProgressBar Height="3" Margin="0,6,0,0" Value="{Binding ScanProgress}" Maximum="100" BorderThickness="0"
+                                     Background="{StaticResource Input}" Foreground="{StaticResource Accent}"
+                                     Visibility="{Binding IsScanning, Converter={StaticResource BoolToVis}}" />
+                        <ItemsControl ItemsSource="{Binding Devices}" Margin="0,8,0,0" MaxHeight="170">
+                            <ItemsControl.Template>
+                                <ControlTemplate TargetType="ItemsControl">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                        <ItemsPresenter />
+                                    </ScrollViewer>
+                                </ControlTemplate>
+                            </ItemsControl.Template>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Margin="0,0,0,5" Padding="10,6" HorizontalContentAlignment="Stretch"
+                                            Background="{StaticResource Input}" BorderBrush="{StaticResource CardBorder}"
+                                            Command="{Binding DataContext.ForwardToDeviceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                            CommandParameter="{Binding}" ToolTip="Tıkla: telefonu bu cihaza yönlendir">
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right" Text="Yönlendir ›" Foreground="{StaticResource Accent}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <Ellipse DockPanel.Dock="Left" Width="8" Height="8" Margin="0,0,10,0" VerticalAlignment="Center">
+                                                <Ellipse.Style>
+                                                    <Style TargetType="Ellipse">
+                                                        <Setter Property="Fill" Value="{StaticResource Yellow}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsVnc}" Value="True">
+                                                                <Setter Property="Fill" Value="{StaticResource Green}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Ellipse.Style>
+                                            </Ellipse>
+                                            <StackPanel>
+                                                <TextBlock>
+                                                    <Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" />
+                                                    <Run Text="  " />
+                                                    <Run Text="{Binding Ip, Mode=OneWay}" FontFamily="Cascadia Mono, Consolas" Foreground="{StaticResource Accent}" />
+                                                </TextBlock>
+                                                <TextBlock Text="{Binding Detail}" Style="{StaticResource Hint}" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Button>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>

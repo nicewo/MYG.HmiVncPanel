@@ -17,6 +17,7 @@ Açılışta internet varsa GitHub'daki son sürüm denetlenir, arka planda indi
 | Bölüm | İş |
 |---|---|
 | **HMI'ye yönlendir** | `netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport=5900 connectaddress=<HMI> connectport=5900` + `HMI_VNC` adlı gelen bağlantı firewall kuralı. IP Yardımcısı (iphlpsvc) servisi kapalıysa açılır (portproxy onsuz çalışmaz). Son kullanılan IP'ler hatırlanır. |
+| **Ağdaki VNC cihazları (Tara)** | Açılışta ve **Tara** butonuyla bu PC'nin bağlı olduğu kablolu/kablosuz ağlarda 5900 portu açık cihazlar bulunur (en fazla /22, sanal/VPN ağlar hariç, bu PC hariç). Cihaz "RFB" karşılama satırı gönderiyorsa VNC olduğu doğrulanır (yeşil). Hostname'i olanlar önce, sonra IP sırası. Tıkla = o cihaza yönlendir. |
 | **Ping + port testi** | HMI'ye 4 ping, ardından 5900 portuna 2 sn'lik TCP bağlantı denemesi (HMI'de VNC sunucusu açık mı). |
 | **Pencere paylaş (TightVNC)** | `tvnserver -run` + `tvnserver -controlapp -sharewindow "<başlık>"`. Yalnız seçilen pencere görünür. TightVNC servis olarak çalışıyorsa sorup durdurur ve devre dışı bırakır; TightVNC hiç yoksa indirip kurar. |
 | **Telefondan bağlanılacak adres** | Bu PC'nin IPv4 adresleri; kablolu/kablosuz/sanal ve bağlı Wi-Fi ağ adıyla. Tıkla = panoya kopyala. **QR** butonu: telefon kamerasıyla okutunca VNC uygulaması doğrudan bu adrese bağlanır (Android `vnc://ip:5900`, iPhone RealVNC `com.realvnc.vncviewer.connect://ip:5900`; şifreyi uygulama sorar). Ağ değişince liste kendiliğinden yenilenir. |

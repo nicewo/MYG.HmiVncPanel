@@ -4,11 +4,13 @@ using System.Text.RegularExpressions;
 
 namespace MYG.HmiVncPanel.Services;
 
-public sealed record LocalAddress(string Ip, string Kind, string Alias, string Description, string? Ssid)
+public sealed record LocalAddress(string Ip, int PrefixLength, string Kind, string Alias, string Description, string? Ssid)
 {
     public string Detail => Ssid is null ? $"{Kind} · {Alias}" : $"{Kind} · {Alias} · ağ: {Ssid}";
 
     /// <summary>Fiziksel bağdaştırıcılar üstte, sanal/VPN altta.</summary>
+    public bool IsVirtual => Kind == "Sanal/VPN";
+
     public int SortOrder => Kind switch { "Kablosuz" => 0, "Kablolu" => 1, "Diğer" => 2, _ => 3 };
 }
 
@@ -47,7 +49,7 @@ public static partial class NetworkInfoService
                         or NetworkInterfaceType.FastEthernetT or NetworkInterfaceType.FastEthernetFx ? "Kablolu"
                     : "Diğer";
                 ssids.TryGetValue(nic.Name, out var ssid);
-                list.Add(new LocalAddress(ip, kind, nic.Name, nic.Description, ssid));
+                list.Add(new LocalAddress(ip, ua.PrefixLength, kind, nic.Name, nic.Description, ssid));
             }
         }
         return [.. list.OrderBy(a => a.SortOrder).ThenBy(a => a.Alias, StringComparer.CurrentCultureIgnoreCase)];

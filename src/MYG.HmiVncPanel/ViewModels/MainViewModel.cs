@@ -62,6 +62,14 @@ public sealed partial class MainViewModel : ObservableObject
     public ObservableCollection<string> RecentIps { get; } = [];
     public ObservableCollection<OpenWindow> Windows { get; } = [];
     public ObservableCollection<LocalAddress> Addresses { get; } = [];
+    public ObservableCollection<VncDevice> Devices { get; } = [];
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ScanCommand))]
+    public partial bool IsScanning { get; set; }
+
+    [ObservableProperty] public partial string ScanStatus { get; set; } = "Henüz taranmadı";
+    [ObservableProperty] public partial double ScanProgress { get; set; }
 
     public int Port { get; }
 
@@ -167,6 +175,8 @@ public sealed partial class MainViewModel : ObservableObject
         await RefreshAddressesAsync();
         RefreshWindows();
         _ = CheckForUpdatesCoreAsync(manual: false);
+        // Açılışta ağdaki VNC cihazlarını kendiliğinden bul
+        await ScanAsync();
     }
 
     /// <summary>Kapanışta her şey kapatılır; arkada hiçbir şey çalışır kalmaz.</summary>
@@ -263,6 +273,64 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var text = await _forward.ShowAllAsync();
         _log.Info("Mevcut yönlendirmeler (netsh):" + Environment.NewLine + text);
+    }
+
+    // ---------------- Ağ taraması ----------------
+
+    private bool CanScan() => !IsScanning;
+
+    /// <summary>Ağdaki VNC portu açık cihazları bulur (bu PC hariç).</summary>
+    [RelayCommand(CanExecute = nameof(CanScan))]
+    private async Task ScanAsync()
+    {
+        IsScanning = true;
+        ScanProgress = 0;
+        try
+        {
+            if (Addresses.Count == 0) await RefreshAddressesAsync();
+            var locals = Addresses.ToList();
+            var nets = VncScanner.DescribeNetworks(locals);
+            if (nets.Count == 0)
+            {
+                ScanStatus = "Taranacak ağ yok (kablolu/kablosuz bağlantı bulunamadı)";
+                return;
+            }
+            var netText = string.Join(", ", nets);
+            ScanStatus = $"Taranıyor: {netText}";
+            var progress = new Progress<(int Done, int Total)>(p =>
+            {
+                ScanProgress = p.Total == 0 ? 100 : p.Done * 100.0 / p.Total;
+                ScanStatus = $"Taranıyor: {netText}  ({p.Done}/{p.Total})";
+            });
+            var found = await VncScanner.ScanAsync(locals, Port, progress, CancellationToken.None);
+            Devices.Clear();
+            foreach (var d in found) Devices.Add(d);
+            ScanStatus = found.Count == 0
+                ? $"{netText} — {Port} portu açık cihaz bulunamadı ({DateTime.Now:HH:mm})"
+                : $"{netText} — {found.Count} cihaz ({DateTime.Now:HH:mm})";
+            _log.Info(found.Count == 0
+                ? $"Tarama bitti: {netText} ağında {Port} portu açık cihaz yok."
+                : $"Tarama bitti: {found.Count} cihaz — " + string.Join(", ", found.Select(d => d.HostName is null ? d.Ip : $"{d.HostName} ({d.Ip})")));
+        }
+        catch (Exception ex)
+        {
+            ScanStatus = "Tarama hatası";
+            _log.Error($"Tarama hatası: {ex.Message}");
+        }
+        finally
+        {
+            ScanProgress = 100;
+            IsScanning = false;
+        }
+    }
+
+    /// <summary>Listeden tıklanan cihaza doğrudan yönlendir.</summary>
+    [RelayCommand]
+    private async Task ForwardToDeviceAsync(VncDevice? d)
+    {
+        if (d is null || IsBusy) return;
+        HmiIp = d.Ip;
+        await StartForwardAsync();
     }
 
     // ---------------- Pencere paylaşımı (TightVNC) ----------------
