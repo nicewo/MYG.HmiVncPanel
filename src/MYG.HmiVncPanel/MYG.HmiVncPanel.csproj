@@ -21,6 +21,7 @@
   <ItemGroup>
     <Using Include="System.IO" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="QRCoder" />
     <PackageReference Include="System.ServiceProcess.ServiceController" />
     <PackageReference Include="Velopack" />
   </ItemGroup>

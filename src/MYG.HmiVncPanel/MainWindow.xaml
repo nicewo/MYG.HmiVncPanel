@@ -324,11 +324,16 @@
                             <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Yenile" Command="{Binding RefreshAddressesCommand}" />
                             <TextBlock Style="{StaticResource CardTitle}" Text="Telefondan bağlanılacak adres" />
                         </DockPanel>
-                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,8" Text="Telefon hangi ağdaysa o satırdaki IP'yi VNC uygulamasına yaz. Tıkla = kopyala." />
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,8" Text="Telefon hangi ağdaysa o satırı kullan. QR = telefon kamerasıyla okut, doğrudan bağlanır. Adrese tıkla = kopyala." />
                         <ItemsControl ItemsSource="{Binding Addresses}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Button Margin="0,0,0,6" HorizontalContentAlignment="Stretch" Padding="10,6" Background="{StaticResource Input}" BorderBrush="{StaticResource CardBorder}"
+                                    <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button HorizontalContentAlignment="Stretch" Padding="10,6" Background="{StaticResource Input}" BorderBrush="{StaticResource CardBorder}"
                                             Command="{Binding DataContext.CopyAddressCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
                                             ToolTip="{Binding Description}">
                                         <StackPanel HorizontalAlignment="Left">
@@ -339,6 +344,14 @@
                                             <TextBlock Text="{Binding Detail}" Style="{StaticResource Hint}" />
                                         </StackPanel>
                                     </Button>
+                                    <Button Grid.Column="1" Margin="6,0,0,0" Padding="12,6" Click="OnShowQr"
+                                            ToolTip="QR kod: telefonun kamerasıyla okut, VNC uygulaması bu adrese bağlansın">
+                                        <StackPanel>
+                                            <TextBlock Text="&#xED14;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center" />
+                                            <TextBlock Text="QR" FontSize="11" HorizontalAlignment="Center" Foreground="{StaticResource Muted}" />
+                                        </StackPanel>
+                                    </Button>
+                                    </Grid>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>

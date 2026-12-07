@@ -89,6 +89,14 @@ public partial class MainWindow : Window
         else SystemCommands.MaximizeWindow(this);
     }
 
+    private void OnShowQr(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is Services.LocalAddress a)
+        {
+            QrDialog.Show(this, a, _vm.Port);
+        }
+    }
+
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 
     private void OnWindowDoubleClick(object sender, MouseButtonEventArgs e)

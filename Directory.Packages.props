@@ -4,6 +4,8 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <!-- QR kod (telefondan tek okutmayla VNC bağlantısı); MIT lisanslı -->
+    <PackageVersion Include="QRCoder" Version="1.9.0" />
     <PackageVersion Include="System.ServiceProcess.ServiceController" Version="10.0.15" />
     <!-- vpk sürümü .github/workflows/build.yml içindeki VPK_VERSION ile aynı olmalı -->
     <PackageVersion Include="Velopack" Version="1.2.161" />
