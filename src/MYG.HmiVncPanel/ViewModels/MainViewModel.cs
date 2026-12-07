@@ -23,12 +23,18 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly PortForwardService _forward;
     private readonly VncShareService _vnc;
     private readonly UpdateService _updates;
+    private readonly VncInstaller _installer;
 
     /// <summary>Görünümün verdiği Evet/Hayır sorusu (ViewModel MessageBox'a doğrudan bağlı olmasın).</summary>
     public Func<string, bool> Confirm { get; set; } = _ => true;
 
-    public MainViewModel(AppLog log, SettingsService settings, PortForwardService forward, VncShareService vnc, UpdateService updates)
+    /// <summary>Görünümün açtığı şifre penceresi; vazgeçilirse null.</summary>
+    public Func<string?> AskPassword { get; set; } = () => null;
+
+    public MainViewModel(AppLog log, SettingsService settings, PortForwardService forward, VncShareService vnc, UpdateService updates,
+        VncInstaller installer)
     {
+        _installer = installer;
         _log = log;
         _settings = settings;
         _forward = forward;
@@ -155,7 +161,7 @@ public sealed partial class MainViewModel : ObservableObject
             CleanupWatchdog.Start(Port, PortForwardService.FirewallRuleName, _vnc.ExePath);
             if (!_vnc.IsInstalled)
             {
-                _log.Warn("TightVNC kurulu değil: pencere paylaşımı kapalı (HMI yönlendirmesi çalışır).");
+                _log.Warn("TightVNC kurulu değil: pencere paylaşımı için \"TightVNC'yi indir ve kur\" butonunu kullan (HMI yönlendirmesi onsuz çalışır).");
             }
         });
         await RefreshAddressesAsync();
@@ -278,7 +284,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (!_vnc.IsInstalled)
         {
-            _log.Error(@"TightVNC kurulu değil (Program Files\TightVNC\tvnserver.exe). TightVNC 2.x'i ""system service"" seçeneği KAPALI kur.");
+            _log.Error("TightVNC kurulu değil. Önce \"TightVNC'yi indir ve kur\" butonunu kullan.");
             return;
         }
         if (VncShareService.IsServiceRunning())
@@ -303,14 +309,61 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
+        if (!VncInstaller.HasPassword())
+        {
+            _log.Warn("VNC şifresi tanımlı değil; telefon bağlanabilsin diye şifre isteniyor.");
+            var pw = AskPassword();
+            if (pw is null) return;
+            _installer.SetPassword(pw);
+        }
+
         var title = SelectedWindow!.Title;
         if (await _vnc.ShareWindowAsync(title))
         {
             _sharedTitle = title;
             _log.Success($"PAYLAŞIM AÇIK: {title}");
-            _log.Info("Şifre sorulmuyor ya da bağlanamıyorsan: görev çubuğundaki TightVNC simgesi > ayarlar > Primary password tanımlı olmalı.");
+            _log.Info("Bağlanamıyorsan şifreyi \"VNC şifresi\" butonundan yeniden ayarla.");
         }
     });
+
+    [RelayCommand]
+    private Task InstallVncAsync() => RunBusyAsync(async () =>
+    {
+        if (_vnc.IsInstalled)
+        {
+            IsVncInstalled = true;
+            return;
+        }
+        if (!Confirm($"TightVNC {VncInstaller.Version} resmi siteden (tightvnc.com, birkaç MB) indirilip kurulsun mu?\n\n" +
+                     "Yalnız sunucu kurulur, Windows servisi OLARAK KURULMAZ (her açılışta kendiliğinden başlamaz)."))
+        {
+            return;
+        }
+        var pw = AskPassword();
+        if (pw is null)
+        {
+            _log.Info("TightVNC kurulumundan vazgeçildi (şifre girilmedi).");
+            return;
+        }
+        if (!await _installer.InstallAsync()) return;
+
+        // Ne olur ne olmaz: servis olarak kaydolduysa kapat
+        if (VncShareService.IsServiceRunning()) await _vnc.StopAndDisableServiceAsync();
+        await _vnc.StopAsync();
+        _installer.SetPassword(pw);
+        IsVncInstalled = _vnc.IsInstalled;
+        if (IsVncInstalled) _log.Success("Pencere paylaşımı hazır: listeden pencereyi seçip paylaş.");
+        else _log.Error("Kurulum bitti ama tvnserver.exe bulunamadı.");
+    });
+
+    [RelayCommand]
+    private async Task SetVncPasswordAsync()
+    {
+        var pw = AskPassword();
+        if (pw is null) return;
+        _installer.SetPassword(pw);
+        await _vnc.ReloadAsync();
+    }
 
     // ---------------- Bu PC'nin adresleri ----------------
 

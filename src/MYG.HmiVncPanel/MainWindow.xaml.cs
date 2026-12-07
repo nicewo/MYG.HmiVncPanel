@@ -18,6 +18,8 @@ public partial class MainWindow : Window
         DataContext = vm;
         vm.Confirm = text => MessageBox.Show(this, text, "HMI VNC Paneli", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
 
+        vm.AskPassword = () => PasswordDialog.Ask(this);
+
         // Günlük hep son satırı göstersin
         ((INotifyCollectionChanged)vm.Logs).CollectionChanged += (_, e) =>
         {

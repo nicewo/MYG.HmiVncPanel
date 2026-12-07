@@ -16,7 +16,7 @@ public partial class App : Application
         DispatcherUnhandledException += OnUnhandled;
 
         var vm = new MainViewModel(_log, new SettingsService(), new PortForwardService(_log), new VncShareService(_log),
-            new UpdateService(_log));
+            new UpdateService(_log), new VncInstaller(_log));
         var window = new MainWindow(vm);
         MainWindow = window;
         window.Show();

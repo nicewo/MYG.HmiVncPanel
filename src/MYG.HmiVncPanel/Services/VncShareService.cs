@@ -17,12 +17,22 @@ public sealed class VncShareService(AppLog log)
 {
     private const string ServiceName = "tvnserver";
 
-    public string? ExePath { get; } = new[]
+    /// <summary>Her seferinde yeniden bakılır: panel açıkken TightVNC kurulabilir.</summary>
+    public string? ExePath => new[]
         {
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "TightVNC", "tvnserver.exe"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "TightVNC", "tvnserver.exe"),
         }
         .FirstOrDefault(File.Exists);
+
+    /// <summary>Çalışan tvnserver'a değişen ayarları (şifre) yeniden okut.</summary>
+    public async Task ReloadAsync()
+    {
+        if (ExePath is { } exe && IsRunning)
+        {
+            await ProcessRunner.RunAsync(exe, ["-controlapp", "-reload"], TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        }
+    }
 
     public bool IsInstalled => ExePath is not null;
 
