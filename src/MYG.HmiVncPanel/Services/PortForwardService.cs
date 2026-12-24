@@ -87,7 +87,7 @@ public sealed class PortForwardService(AppLog log)
         }
 
         var fw = await ProcessRunner.RunAsync(Netsh, "advfirewall", "firewall", "add", "rule",
-            $"name={FirewallRuleName}", "dir=in", "action=allow", "protocol=TCP", $"localport={port}")
+            $"name={FirewallRuleName}", "dir=in", "action=allow", "protocol=TCP", $"localport={port}", "remoteip=localsubnet")
             .ConfigureAwait(false);
         if (!fw.Ok)
         {

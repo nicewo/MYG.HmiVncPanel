@@ -29,6 +29,8 @@ Açılışta internet varsa GitHub'daki son sürüm denetlenir, arka planda indi
 
 Yönlendirme ve paylaşım aynı portu (5900) kullandığından biri açılınca diğeri kapatılır.
 
+Panelin açtığı firewall kuralları (`HMI_VNC`, `HMI_VNC_QR`) yalnız aynı yerel ağdaki cihazlara (`remoteip=localsubnet`) açılır; başka ağlardan erişilemez.
+
 ### Arkada hiçbir şey açık kalmaz
 - Açılışta 5900'deki eski yönlendirmeler ve kalmış TightVNC kapatılır.
 - Kapatınca (X dahil) her şey kapatılır.

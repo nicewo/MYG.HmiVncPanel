@@ -46,7 +46,7 @@ public sealed class QrWebServer(AppLog log, Func<int> vncPort)
         var netsh = ProcessRunner.Sys("netsh.exe");
         await ProcessRunner.RunAsync(netsh, "advfirewall", "firewall", "delete", "rule", $"name={FirewallRuleName}").ConfigureAwait(false);
         await ProcessRunner.RunAsync(netsh, "advfirewall", "firewall", "add", "rule", $"name={FirewallRuleName}",
-            "dir=in", "action=allow", "protocol=TCP", $"localport={Port}").ConfigureAwait(false);
+            "dir=in", "action=allow", "protocol=TCP", $"localport={Port}", "remoteip=localsubnet").ConfigureAwait(false);
 
         _cts = new CancellationTokenSource();
         _ = Task.Run(() => AcceptLoopAsync(_listener, _cts.Token));
