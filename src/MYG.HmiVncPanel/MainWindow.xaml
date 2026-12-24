@@ -275,8 +275,56 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
 
-                        <!-- Ağdaki VNC cihazları -->
+                        <!-- Kayıtlı makineler -->
                         <Border Height="1" Background="{StaticResource CardBorder}" Margin="0,8,0,10" />
+                        <DockPanel Margin="0,0,0,6">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="İçe aktar" Command="{Binding ImportMachinesCommand}" />
+                            <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Dışa aktar" Command="{Binding ExportMachinesCommand}" />
+                            <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Bu IP'yi kaydet" Command="{Binding SaveCurrentIpCommand}"
+                                    ToolTip="Yukarıdaki IP'yi müşteri ve makine adıyla kaydet" />
+                            <StackPanel>
+                                <TextBlock Text="Kayıtlı makineler" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding MachinesInfo}" Style="{StaticResource Hint}" />
+                            </StackPanel>
+                        </DockPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Text="{Binding MachineSearch, UpdateSourceTrigger=PropertyChanged}" FontFamily="Segoe UI" FontSize="13"
+                                     ToolTip="Müşteri, makine adı, IP veya notta ara" />
+                            <Button Grid.Column="1" Style="{StaticResource PrimaryButton}" Content="Bağlan" Margin="8,0,0,0" Padding="14,5"
+                                    Command="{Binding StartForwardCommand}" ToolTip="Seçili makinenin IP'sine yönlendir" />
+                        </Grid>
+                        <ListBox ItemsSource="{Binding Machines}" SelectedItem="{Binding SelectedMachine}" Margin="0,6,0,0" MaxHeight="170"
+                                 IsEnabled="{Binding CanEdit}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Style="{StaticResource LinkButton}" Content="Düzenle" Margin="8,0,0,0"
+                                                    Command="{Binding DataContext.EditMachineCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Style="{StaticResource LinkButton}" Content="Sil" Margin="8,0,0,0"
+                                                    Command="{Binding DataContext.DeleteMachineCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                                    CommandParameter="{Binding}" />
+                                        </StackPanel>
+                                        <StackPanel ToolTip="{Binding Note}">
+                                            <TextBlock TextTrimming="CharacterEllipsis">
+                                                <Run Text="{Binding Customer, Mode=OneWay}" FontWeight="SemiBold" />
+                                                <Run Text=" / " Foreground="{StaticResource Muted}" />
+                                                <Run Text="{Binding Name, Mode=OneWay}" />
+                                            </TextBlock>
+                                            <TextBlock Text="{Binding Ip}" FontFamily="Cascadia Mono, Consolas" FontSize="12" Foreground="{StaticResource Accent}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <!-- Ağdaki VNC cihazları -->
+                        <Border Height="1" Background="{StaticResource CardBorder}" Margin="0,10,0,10" />
                         <DockPanel>
                             <Button DockPanel.Dock="Right" Command="{Binding ScanCommand}" Padding="12,5"
                                     ToolTip="Bu PC'nin bağlı olduğu ağlarda VNC portu açık cihazları bul">

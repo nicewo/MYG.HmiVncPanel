@@ -15,6 +15,22 @@ public sealed class AppSettings
 
     /// <summary>Son kullanılan HMI IP'leri (en yenisi başta).</summary>
     public List<string> RecentIps { get; set; } = [];
+
+    /// <summary>Kayıtlı makineler (müşteri + makine adı + HMI IP'si). Eski settings.json'da yoksa boş liste.</summary>
+    public List<SavedMachine> Machines { get; set; } = [];
+}
+
+/// <summary>Sahada hatırlanacak HMI: müşteri, makine adı, IP, isteğe bağlı port ve not.</summary>
+public sealed class SavedMachine
+{
+    public string Customer { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Ip { get; set; } = "";
+
+    /// <summary>HMI VNC portu; 0 = genel port (ayarlardaki Port).</summary>
+    public int Port { get; set; }
+
+    public string Note { get; set; } = "";
 }
 
 /// <summary>%AppData%\MYG TECH\HmiVncPanel\settings.json</summary>
@@ -29,6 +45,8 @@ public sealed class SettingsService
     public SettingsService()
     {
         Settings = Load() ?? new AppSettings();
+        Settings.Machines ??= [];
+        Settings.Machines.RemoveAll(m => m is null);
         if (Settings.Port is < 1 or > 65535)
         {
             Settings.Port = 5900;

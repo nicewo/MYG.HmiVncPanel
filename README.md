@@ -16,7 +16,7 @@ Açılışta internet varsa GitHub'daki son sürüm denetlenir, arka planda indi
 
 | Bölüm | İş |
 |---|---|
-| **HMI'ye yönlendir** | `netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport=5900 connectaddress=<HMI> connectport=5900` + `HMI_VNC` adlı gelen bağlantı firewall kuralı. IP Yardımcısı (iphlpsvc) servisi kapalıysa açılır (portproxy onsuz çalışmaz). Son kullanılan IP'ler hatırlanır. |
+| **HMI'ye yönlendir** | `netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport=5900 connectaddress=<HMI> connectport=5900` + `HMI_VNC` adlı gelen bağlantı firewall kuralı. IP Yardımcısı (iphlpsvc) servisi kapalıysa açılır (portproxy onsuz çalışmaz). Son kullanılan IP'ler hatırlanır. **Kayıtlı makineler:** IP müşteri + makine adıyla kaydedilir, arama kutusundan seçilip **Bağlan** ile yönlendirilir; düzenle/sil ve JSON dışa/içe aktarma (aynı müşteri+ad güncellenir) vardır. |
 | **Ağdaki VNC cihazları (Tara)** | Açılışta ve **Tara** butonuyla bu PC'nin bağlı olduğu kablolu/kablosuz ağlarda 5900 portu açık cihazlar bulunur (en fazla /22, sanal/VPN ağlar hariç, bu PC hariç). Cihaz "RFB" karşılama satırı gönderiyorsa VNC olduğu doğrulanır (yeşil). Hostname'i olanlar önce, sonra IP sırası. Tıkla = o cihaza yönlendir. |
 | **Ping + port testi** | HMI'ye 4 ping, ardından 5900 portuna 2 sn'lik TCP bağlantı denemesi (HMI'de VNC sunucusu açık mı). |
 | **Pencere paylaş (TightVNC)** | `tvnserver -run` + `tvnserver -controlapp -sharewindow "<başlık>"`. Yalnız seçilen pencere görünür. TightVNC servis olarak çalışıyorsa sorup durdurur ve devre dışı bırakır; TightVNC hiç yoksa indirip kurar. |
@@ -45,7 +45,7 @@ Panelin açtığı firewall kuralları (`HMI_VNC`, `HMI_VNC_QR`) yalnız aynı y
 
 ## Ayarlar ve günlük
 `%AppData%\MYG TECH\HmiVncPanel\`
-- `settings.json` — `Port` (varsayılan 5900) ve son IP'ler
+- `settings.json` — `Port` (varsayılan 5900), son IP'ler ve kayıtlı makineler (`Machines`)
 - `panel.log` — işlem günlüğü
 
 ## Geliştirme

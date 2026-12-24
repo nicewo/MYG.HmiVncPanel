@@ -28,6 +28,17 @@ public partial class MainWindow : Window
         vm.Confirm = text => MessageBox.Show(this, text, "HMI VNC Paneli", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
 
         vm.AskPassword = () => PasswordDialog.Ask(this);
+        vm.AskMachine = (initial, title, validate) => MachineDialog.Ask(this, initial, title, validate);
+        vm.PickExportPath = () =>
+        {
+            var d = new Microsoft.Win32.SaveFileDialog { Filter = "Makine listesi (*.json)|*.json", FileName = "kayitli-makineler.json", DefaultExt = ".json" };
+            return d.ShowDialog(this) == true ? d.FileName : null;
+        };
+        vm.PickImportPath = () =>
+        {
+            var d = new Microsoft.Win32.OpenFileDialog { Filter = "Makine listesi (*.json)|*.json|Tüm dosyalar (*.*)|*.*" };
+            return d.ShowDialog(this) == true ? d.FileName : null;
+        };
 
         // Günlük hep son satırı göstersin
         ((INotifyCollectionChanged)vm.Logs).CollectionChanged += (_, e) =>

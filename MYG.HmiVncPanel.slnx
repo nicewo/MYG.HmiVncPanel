@@ -7,4 +7,5 @@
     <File Path="README.md" />
   </Folder>
   <Project Path="src/MYG.HmiVncPanel/MYG.HmiVncPanel.csproj" />
+  <Project Path="tests/MYG.HmiVncPanel.Tests/MYG.HmiVncPanel.Tests.csproj" />
 </Solution>

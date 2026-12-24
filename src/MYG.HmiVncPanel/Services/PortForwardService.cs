@@ -73,12 +73,13 @@ public sealed class PortForwardService(AppLog log)
         return forwards;
     }
 
-    public async Task<bool> AddAsync(string targetIp, int port)
+    /// <param name="targetPort">HMI tarafındaki port; 0 = dinlenen port ile aynı.</param>
+    public async Task<bool> AddAsync(string targetIp, int port, int targetPort = 0)
     {
         await EnsureIpHelperAsync().ConfigureAwait(false);
 
         var r = await ProcessRunner.RunAsync(Netsh, "interface", "portproxy", "add", "v4tov4",
-            "listenaddress=0.0.0.0", $"listenport={port}", $"connectaddress={targetIp}", $"connectport={port}")
+            "listenaddress=0.0.0.0", $"listenport={port}", $"connectaddress={targetIp}", $"connectport={(targetPort > 0 ? targetPort : port)}")
             .ConfigureAwait(false);
         if (!r.Ok)
         {

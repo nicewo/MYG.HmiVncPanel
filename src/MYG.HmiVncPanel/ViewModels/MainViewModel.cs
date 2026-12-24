@@ -57,6 +57,7 @@ public sealed partial class MainViewModel : ObservableObject
         RecentIps.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasRecentIps));
         HmiIp = RecentIps.FirstOrDefault() ?? "";
         Port = _settings.Settings.Port;
+        RefreshMachines();
         VersionText = $"v{_updates.CurrentVersion}";
         IsVncInstalled = _vnc.IsInstalled;
 
@@ -159,9 +160,11 @@ public sealed partial class MainViewModel : ObservableObject
 
     private async Task UpdateSessionsAsync()
     {
-        var target = State == PanelState.Forwarding ? _forward.GetForwards(Port).FirstOrDefault()?.TargetAddress : null;
+        var fwd = State == PanelState.Forwarding ? _forward.GetForwards(Port).FirstOrDefault() : null;
+        var target = fwd?.TargetAddress;
+        var targetPort = fwd?.TargetPort ?? Port;
         var (phones, hmiUp) = await Task.Run(() =>
-            (SessionMonitor.GetPhones(Port), target is not null && SessionMonitor.IsConnectedTo(target, Port)));
+            (SessionMonitor.GetPhones(Port), target is not null && SessionMonitor.IsConnectedTo(target, targetPort)));
         if (State == PanelState.Off) return;
 
         var text = phones.Count == 0
@@ -264,8 +267,14 @@ public sealed partial class MainViewModel : ObservableObject
     private bool TryGetIp(out string ip)
     {
         ip = HmiIp.Trim();
-        return IPAddress.TryParse(ip, out var a) && a.AddressFamily == AddressFamily.InterNetwork && ip.Count(c => c == '.') == 3;
+        return MachineBook.IsValidIp(ip);
     }
+
+    /// <summary>HMI tarafı port: seçili kayıtlı makinenin portu (0 değilse), yoksa genel port.</summary>
+    private int HmiPortFor(string ip) =>
+        SelectedMachine is { Port: > 0 } m && m.Ip.Trim() == ip ? m.Port : Port;
+
+    private int _hmiPort;
 
     private bool CanUseIp() => !IsBusy && !string.IsNullOrWhiteSpace(HmiIp);
 
@@ -284,9 +293,10 @@ public sealed partial class MainViewModel : ObservableObject
             _sharedTitle = null;
         }
         await _forward.RemoveAsync(Port, quiet: true);
-        if (await _forward.AddAsync(ip, Port))
+        _hmiPort = HmiPortFor(ip);
+        if (await _forward.AddAsync(ip, Port, _hmiPort))
         {
-            _log.Success($"YÖNLENDİRME AÇIK: bu PC:{Port} → {ip}:{Port}. Telefondan aşağıdaki adreslerden birine bağlan.");
+            _log.Success($"YÖNLENDİRME AÇIK: bu PC:{Port} → {ip}:{_hmiPort}. Telefondan aşağıdaki adreslerden birine bağlan.");
             RememberIp(ip);
             await CheckHmiPathAsync(ip);
         }
@@ -298,9 +308,10 @@ public sealed partial class MainViewModel : ObservableObject
     /// </summary>
     private async Task CheckHmiPathAsync(string ip)
     {
-        if (await Task.Run(() => CanConnectAsync(ip, Port)))
+        var hp = _hmiPort > 0 ? _hmiPort : Port;
+        if (await Task.Run(() => CanConnectAsync(ip, hp)))
         {
-            _log.Success($"HMI'ye ulaşılıyor ({ip}:{Port}).");
+            _log.Success($"HMI'ye ulaşılıyor ({ip}:{hp}).");
             return;
         }
         RefreshEthernet();
@@ -313,16 +324,16 @@ public sealed partial class MainViewModel : ObservableObject
                 await Task.Delay(1500);
                 RefreshEthernet();
                 _ = RefreshAddressesAsync();
-                if (await Task.Run(() => CanConnectAsync(ip, Port)))
+                if (await Task.Run(() => CanConnectAsync(ip, hp)))
                 {
-                    _log.Success($"HMI'ye ethernet üzerinden ulaşılıyor ({ip}:{Port}).");
+                    _log.Success($"HMI'ye ethernet üzerinden ulaşılıyor ({ip}:{hp}).");
                     return;
                 }
             }
-            _log.Error($"{ip}:{Port} ethernet üzerinden de cevap vermiyor: kablo, HMI IP'si ya da HMI'de VNC kapalı olabilir.");
+            _log.Error($"{ip}:{hp} ethernet üzerinden de cevap vermiyor: kablo, HMI IP'si ya da HMI'de VNC kapalı olabilir.");
             return;
         }
-        _log.Error($"{ip}:{Port} cevap vermiyor: HMI'de VNC kapalı, IP yanlış ya da ethernet IP'si HMI ağında değil ('HMI ağlarını ekle').");
+        _log.Error($"{ip}:{hp} cevap vermiyor: HMI'de VNC kapalı, IP yanlış ya da ethernet IP'si HMI ağında değil ('HMI ağlarını ekle').");
     }
 
     private static async Task<bool> CanConnectAsync(string ip, int port)
@@ -344,6 +355,137 @@ public sealed partial class MainViewModel : ObservableObject
     private void SelectRecentIp(string? ip)
     {
         if (!string.IsNullOrEmpty(ip)) HmiIp = ip;
+    }
+
+    // ---------------- Kayıtlı makineler ----------------
+
+    /// <summary>Makine kaydı penceresi (başlangıç değeri, başlık, doğrulayıcı); vazgeçilirse null.</summary>
+    public Func<SavedMachine, string, Func<SavedMachine, string?>, SavedMachine?> AskMachine { get; set; } = (_, _, _) => null;
+
+    /// <summary>Dışa aktarma dosyası seçici; vazgeçilirse null.</summary>
+    public Func<string?> PickExportPath { get; set; } = () => null;
+
+    /// <summary>İçe aktarma dosyası seçici; vazgeçilirse null.</summary>
+    public Func<string?> PickImportPath { get; set; } = () => null;
+
+    /// <summary>Arama sonucuna göre süzülmüş liste (ekranda görünen).</summary>
+    public ObservableCollection<SavedMachine> Machines { get; } = [];
+
+    [ObservableProperty] public partial string MachineSearch { get; set; } = "";
+    [ObservableProperty] public partial SavedMachine? SelectedMachine { get; set; }
+    [ObservableProperty] public partial string MachinesInfo { get; set; } = "";
+
+    partial void OnMachineSearchChanged(string value) => RefreshMachines();
+
+    partial void OnSelectedMachineChanged(SavedMachine? value)
+    {
+        if (value is not null) HmiIp = value.Ip;
+    }
+
+    private void RefreshMachines()
+    {
+        var all = _settings.Settings.Machines;
+        var shown = MachineBook.Search(all, MachineSearch);
+        var keep = SelectedMachine;
+        Machines.Clear();
+        foreach (var m in shown) Machines.Add(m);
+        SelectedMachine = keep is not null && shown.Contains(keep) ? keep : null;
+        MachinesInfo = all.Count == 0 ? "Kayıtlı makine yok" : $"{shown.Count} / {all.Count} makine";
+    }
+
+    private string? ValidateNewMachine(SavedMachine m, SavedMachine? original)
+    {
+        var error = MachineBook.Validate(m);
+        if (error is not null) return error;
+        var key = MachineBook.KeyOf(m);
+        return _settings.Settings.Machines.Any(x => !ReferenceEquals(x, original) && MachineBook.KeyOf(x) == key)
+            ? "Bu müşteri ve makine adıyla kayıt zaten var."
+            : null;
+    }
+
+    [RelayCommand]
+    private void SaveCurrentIp()
+    {
+        var ip = HmiIp.Trim();
+        if (!MachineBook.IsValidIp(ip))
+        {
+            _log.Error($"Geçersiz IP adresi, kaydedilmedi: {HmiIp}");
+            return;
+        }
+        var result = AskMachine(new SavedMachine { Ip = ip }, "Makineyi kaydet", m => ValidateNewMachine(m, null));
+        if (result is null) return;
+        var error = MachineBook.Save(_settings.Settings.Machines, result);
+        if (error is not null) { _log.Error($"Makine kaydedilemedi: {error}"); return; }
+        _settings.Save();
+        _log.Success($"Makine kaydedildi: {result.Customer} / {result.Name} ({result.Ip}).");
+        RefreshMachines();
+    }
+
+    [RelayCommand]
+    private void EditMachine(SavedMachine? machine)
+    {
+        if (machine is null) return;
+        var copy = MachineBook.Normalize(machine);
+        var result = AskMachine(copy, "Makineyi düzenle", m => ValidateNewMachine(m, machine));
+        if (result is null) return;
+        var wasSelected = ReferenceEquals(SelectedMachine, machine);
+        var error = MachineBook.Save(_settings.Settings.Machines, result, machine);
+        if (error is not null) { _log.Error($"Makine kaydedilemedi: {error}"); return; }
+        _settings.Save();
+        _log.Success($"Makine güncellendi: {result.Customer} / {result.Name} ({result.Ip}).");
+        SelectedMachine = null;
+        RefreshMachines();
+        if (wasSelected)
+        {
+            SelectedMachine = Machines.FirstOrDefault(x => MachineBook.KeyOf(x) == MachineBook.KeyOf(result));
+        }
+    }
+
+    [RelayCommand]
+    private void DeleteMachine(SavedMachine? machine)
+    {
+        if (machine is null) return;
+        if (!Confirm($"'{machine.Customer} / {machine.Name}' ({machine.Ip}) kaydı silinsin mi?")) return;
+        _settings.Settings.Machines.Remove(machine);
+        _settings.Save();
+        _log.Info($"Makine silindi: {machine.Customer} / {machine.Name}.");
+        RefreshMachines();
+    }
+
+    [RelayCommand]
+    private void ExportMachines()
+    {
+        var all = _settings.Settings.Machines;
+        if (all.Count == 0) { _log.Warn("Dışa aktarılacak kayıtlı makine yok."); return; }
+        var path = PickExportPath();
+        if (path is null) return;
+        try
+        {
+            File.WriteAllText(path, MachineBook.Export(all));
+            _log.Success($"{all.Count} makine dışa aktarıldı: {path}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Error($"Dışa aktarılamadı: {ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    private void ImportMachines()
+    {
+        var path = PickImportPath();
+        if (path is null) return;
+        try
+        {
+            var r = MachineBook.Merge(_settings.Settings.Machines, MachineBook.Parse(File.ReadAllText(path)));
+            _settings.Save();
+            RefreshMachines();
+            _log.Success($"İçe aktarıldı: {r.Added} yeni, {r.Updated} güncellendi" + (r.Skipped > 0 ? $", {r.Skipped} geçersiz kayıt atlandı." : "."));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException)
+        {
+            _log.Error($"İçe aktarılamadı: {ex.Message}");
+        }
     }
 
     private void RememberIp(string ip)
