@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Yeni NuGet paketi yok: dışarıdan test çatısı kullanmayan, kendi kendini sınayan konsol uygulaması.
-       Çalıştır: dotnet run --project tests/MYG.HmiVncPanel.Tests  (hata varsa çıkış kodu 1) -->
+       Çalıştır: dotnet run -project tests/MYG.HmiVncPanel.Tests  (hata varsa çıkış kodu 1) -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
