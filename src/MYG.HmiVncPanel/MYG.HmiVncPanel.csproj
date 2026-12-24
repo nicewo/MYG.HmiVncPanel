@@ -25,4 +25,8 @@
     <PackageReference Include="System.ServiceProcess.ServiceController" />
     <PackageReference Include="Velopack" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="..\..\LICENSE" CopyToPublishDirectory="PreserveNewest" Link="LICENSE" />
+    <None Include="..\..\THIRD-PARTY-NOTICES.md" CopyToPublishDirectory="PreserveNewest" Link="THIRD-PARTY-NOTICES.md" />
+  </ItemGroup>
 </Project>

@@ -55,3 +55,8 @@ dotnet build MYG.HmiVncPanel.slnx
 .NET 10 SDK, WPF, CommunityToolkit.Mvvm, Velopack. `main`'e her push'ta `src/` değiştiyse GitHub Actions `1.0.<çalıştırma no>` sürümünü derleyip Release olarak yayınlar; kurulu programlar bunu otomatik alır. Elle yayın: *Actions → build → Run workflow*.
 
 Geliştirme derlemesi (kurulum dışı) güncelleme denetlemez.
+
+## Lisans
+Bu program **GPL-3.0-or-later** lisansıyla dağıtılır; metin için bkz. [LICENSE](LICENSE). Üçüncü taraf bileşenler: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+© 2026 Muhammed Yusuf Gültekin (MYG TECH)
